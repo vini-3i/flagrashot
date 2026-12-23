@@ -25,7 +25,9 @@ a opção em **Ajustes**: o menu passa a mostrar **UPDATE** e você clica quando
 - Desenhar com caneta, linha, seta, retângulo, marca-texto, texto e números de passo.
 - Acertar o recorte no pixel com a lupa.
 - Copiar o texto que aparece na imagem.
-- Cobrir de uma vez e-mail, CPF, telefone e cartão (confira sempre o resultado).
+- Procurar senhas, chaves, CPF, CNPJ, e-mail, telefone e cartão, revisar e cobrir de uma vez.
+- Borrar uma parte da imagem.
+- Gravar um GIF de até 30 segundos de uma área da tela.
 - Fixar um print por cima das outras janelas.
 - Rever, copiar e apagar os últimos prints em **Meus prints**, no painel.
 - Cobrir senha, documento ou qualquer dado com a **tarja**.

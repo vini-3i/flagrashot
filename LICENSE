@@ -1,0 +1,12 @@
+Copyright (c) 2026 FlagraShot. Todos os direitos reservados.
+
+Você pode baixar e usar o programa FlagraShot distribuído na página de versões.
+
+Não é permitido copiar, modificar, redistribuir, vender ou publicar o código, o nome, o logo, a
+mascote Flash ou qualquer outra arte deste projeto, no todo ou em parte, sem autorização por escrito
+do autor.
+
+O programa é fornecido como está, sem garantia de qualquer tipo.
+
+Componentes de terceiros mantêm as próprias licenças. O FlagraShot usa Qt e PySide6 (LGPL v3,
+https://www.qt.io/licensing) e Python (licença PSF).

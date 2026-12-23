@@ -15,20 +15,22 @@ porque o instalador não tem assinatura digital paga. Nesse caso, clique em **Ma
 depois em **Executar assim mesmo**.
 
 Versões novas se instalam sozinhas quando o app está parado. Se preferir escolher a hora, desligue
-a opção em **Configurações**: o menu passa a mostrar **UPDATE** e você clica quando quiser.
+a opção em **Ajustes**: o menu passa a mostrar **UPDATE** e você clica quando quiser.
 
 ## O que dá para fazer
 
+- Abrir o **painel**, pelo menu do ícone perto do relógio ou abrindo o programa de novo: capturar, rever os prints
+  e mudar os ajustes num lugar só.
 - Recortar a tela e copiar ou salvar em PNG ou JPG.
 - Desenhar com caneta, linha, seta, retângulo, marca-texto, texto e números de passo.
 - Acertar o recorte no pixel com a lupa.
 - Copiar o texto que aparece na imagem.
 - Cobrir de uma vez e-mail, CPF, telefone e cartão (confira sempre o resultado).
 - Fixar um print por cima das outras janelas.
-- Pegar de novo os últimos prints pelo menu do ícone.
+- Rever, copiar e apagar os últimos prints em **Meus prints**, no painel.
 - Cobrir senha, documento ou qualquer dado com a **tarja**.
-- Trocar o atalho, a pasta e o formato em **Configurações**.
-- Descobrir por que o PrtSc parou, em **O PrtSc não funciona?**
+- Trocar o atalho, a pasta e o formato em **Ajustes**, no painel.
+- Descobrir por que o PrtSc parou, em **O PrtSc não funciona?**, no painel
 
 ## Atalhos
 

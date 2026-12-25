@@ -1,0 +1,36 @@
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QVariantAnimation
+
+FAST, NORMAL = 120, 180
+
+
+def animate(owner, start, end, step, duration=NORMAL, done=None):
+    animation = QVariantAnimation(owner)
+    animation.setStartValue(start)
+    animation.setEndValue(end)
+    animation.setDuration(duration)
+    animation.setEasingCurve(QEasingCurve.Linear)
+    animation.valueChanged.connect(step)
+    if done:
+        animation.finished.connect(done)
+    animation.start(QAbstractAnimation.DeleteWhenStopped)
+    return animation
+
+
+class Transition:
+    def __init__(self, widget, duration=FAST):
+        self.widget = widget
+        self.value = 0.0
+        self.animation = QVariantAnimation(widget)
+        self.animation.setDuration(duration)
+        self.animation.setEasingCurve(QEasingCurve.Linear)
+        self.animation.valueChanged.connect(self._step)
+
+    def _step(self, value):
+        self.value = value
+        self.widget.update()
+
+    def to(self, target):
+        self.animation.stop()
+        self.animation.setStartValue(float(self.value))
+        self.animation.setEndValue(float(target))
+        self.animation.start()

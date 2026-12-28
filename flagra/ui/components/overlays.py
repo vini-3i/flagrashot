@@ -157,7 +157,7 @@ class Modal(QWidget):
         layout.setSpacing(10)
         heading = QLabel(title)
         heading.setObjectName("title")
-        message = QLabel(text)
+        message = self.message = QLabel(text)
         message.setTextFormat(Qt.PlainText)
         message.setWordWrap(True)
         layout.addWidget(heading)

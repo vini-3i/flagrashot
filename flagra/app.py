@@ -5,8 +5,8 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication, QPixmap
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from flagra import APP_NAME, VERSION, selftest
-from flagra.core import errors, i18n, resources
-from flagra.core.config import GIF_HOTKEYS, HOTKEYS, Config
+from flagra.core import errors, hotkeys, i18n, resources
+from flagra.core.config import Config
 from flagra.core.i18n import tr
 from flagra.services import cleanup, favorites, notifications, storage
 from flagra.services.hotkey import GlobalHotkey
@@ -51,16 +51,24 @@ class Application:
 
     def register_hotkey(self, name=None):
         name = name or self.config.get("atalho")
-        active = self.hotkey.register(*HOTKEYS[name])
+        active = self.hotkey.register(*hotkeys.parse(name))
         self.tray.set_hotkey(name if active else None)
         return active
 
     def register_gif_hotkey(self, name=None):
-        keys = GIF_HOTKEYS[name or self.config.get("atalho_gif")]
-        if keys is None:
+        name = name or self.config.get("atalho_gif")
+        if name == hotkeys.OFF:
             self.gif_hotkey.unregister()
             return True
-        return self.gif_hotkey.register(*keys)
+        return self.gif_hotkey.register(*hotkeys.parse(name))
+
+    def suspend_hotkeys(self):
+        self.hotkey.unregister()
+        self.gif_hotkey.unregister()
+
+    def resume_hotkeys(self):
+        self.register_hotkey()
+        self.register_gif_hotkey()
 
     def open_panel(self, page=None):
         if self.welcome and self.welcome.isVisible():

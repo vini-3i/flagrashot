@@ -35,6 +35,7 @@ FEATURES = {
     "copiar_salvar": (NEW, "0.1.12", "Copiar ao salvar", "Ligue em Ajustes"),
     "backup": (NEW, "0.1.12", "Cópia dos ajustes", "Leve seus ajustes para outro computador"),
     "menu_ajustes": (UPDATED, "0.1.12", "Ajustes", "Menu lateral com uma área para cada assunto"),
+    "atalho_livre": (NEW, "0.1.14", "Atalho do seu jeito", "Escolha qualquer tecla em Ajustes"),
     "dados": (BETA, "0.1.12", "Procurar dados", "Acha senhas e dados pessoais para você cobrir"),
     "gif": (BETA, "0.1.12", "Gravar GIF", "Grava uma área da tela por até 30 segundos"),
 }

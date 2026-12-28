@@ -6,12 +6,13 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEd
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from flagra import APP_NAME, VERSION
-from flagra.core import badges, errors, i18n, resources
+from flagra.core import badges, errors, hotkeys, i18n, resources
 from flagra.core.config import FORMATS, GIF_HOTKEYS, HOTKEYS
 from flagra.core.i18n import LANGUAGES, tr
 from flagra.services import backup, cleanup, favorites, notifications, startup, storage
 from flagra.ui import theme
 from flagra.ui.components.controls import Badge, Button, Card, Dropdown, Switch
+from flagra.ui.components.hotkey_picker import HotkeyPicker, KeyCapture
 from flagra.ui.components.overlays import Modal
 from flagra.ui.panel.shortcuts import SHORTCUTS
 
@@ -166,9 +167,10 @@ class SettingsPage(QWidget):
     def _capture(self, column):
         config = self.app.config
         card = self._card(column)
-        self.hotkey = Dropdown(HOTKEYS, config.get("atalho"))
+        self.hotkey = HotkeyPicker(HOTKEYS, config.get("atalho"))
         self.hotkey.changed.connect(self.change_hotkey)
-        row(card, "Atalho", "A tecla que abre a captura", self.hotkey)
+        self.hotkey.other.connect(lambda: self.pick_key(self.change_hotkey))
+        row(card, "Atalho", "A tecla que abre a captura", self.hotkey, badges.badge(config, "atalho_livre"))
         self._switch_row(card, "ponteiro", "Mostrar o ponteiro do mouse",
                          "Entra no print e dá para mover ou apagar", "ponteiro")
         self._switch_row(card, "copiar_ao_salvar", "Copiar também ao salvar",
@@ -199,8 +201,9 @@ class SettingsPage(QWidget):
     def _gif(self, column):
         config = self.app.config
         card = self._card(column)
-        self.gif_hotkey = Dropdown(GIF_HOTKEYS, config.get("atalho_gif"), label=tr)
+        self.gif_hotkey = HotkeyPicker(GIF_HOTKEYS, config.get("atalho_gif"))
         self.gif_hotkey.changed.connect(self.change_gif_hotkey)
+        self.gif_hotkey.other.connect(lambda: self.pick_key(self.change_gif_hotkey))
         row(card, "Atalho do GIF", "Abre já no modo de gravação", self.gif_hotkey, badges.badge(config, "gif"))
         self._switch_row(card, "gif_cliques", "Mostrar os cliques", "Um anel amarelo onde você clicar",
                          "cliques")
@@ -383,10 +386,18 @@ class SettingsPage(QWidget):
         finally:
             self.app.tray.redirect = redirect
 
+    def pick_key(self, change):
+        KeyCapture(self.panel, self.app, change).open()
+
     def change_hotkey(self, name):
         old = self.app.config.get("atalho")
+        if name == self.app.config.get("atalho_gif"):
+            self.hotkey.set_value(old)
+            self.panel.notify(tr("{name} já é o atalho do GIF.").format(name=name), warning=True)
+            return
         if self.app.register_hotkey(name):
             self.save("atalho", name)
+            self.hotkey.set_value(name)
             self.panel.notify(tr("Agora o atalho é {name}.").format(name=name))
         else:
             self.app.register_hotkey(old)
@@ -395,9 +406,14 @@ class SettingsPage(QWidget):
 
     def change_gif_hotkey(self, name):
         old = self.app.config.get("atalho_gif")
+        if name == self.app.config.get("atalho"):
+            self.gif_hotkey.set_value(old)
+            self.panel.notify(tr("{name} já é o atalho da captura.").format(name=name), warning=True)
+            return
         if self.app.register_gif_hotkey(name):
             self.save("atalho_gif", name)
-            self.panel.notify(tr("Atalho do GIF desligado.") if name == "Desligado"
+            self.gif_hotkey.set_value(name)
+            self.panel.notify(tr("Atalho do GIF desligado.") if name == hotkeys.OFF
                               else tr("Agora o atalho do GIF é {name}.").format(name=name))
         else:
             self.app.register_gif_hotkey(old)

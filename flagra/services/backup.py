@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from flagra.core.config import CHOICES, DEFAULTS
+from flagra.core.config import DEFAULTS, allowed
 
 PORTABLE = ("atalho", "atalho_gif", "formato", "salvar_direto", "copiar_ao_salvar", "notificacoes",
             "verificar_atualizacoes", "atualizar_sozinho", "idioma", "cor", "espessura", "som",
@@ -22,8 +22,8 @@ def export(config, path):
 def _valid(key, value):
     if type(value) is not type(DEFAULTS[key]):
         return False
-    if key in CHOICES:
-        return value in CHOICES[key]
+    if not allowed(key, value):
+        return False
     if key == "idioma":
         return value in ("", "pt-BR", "en")
     if key == "cor":

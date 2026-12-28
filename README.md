@@ -33,7 +33,7 @@ a opção em **Ajustes**: o menu passa a mostrar **Atualizar** e você clica qua
 - Fixar um print por cima das outras janelas.
 - Rever, copiar e apagar os últimos prints em **Meus prints**, no painel.
 - Cobrir senha, documento ou qualquer dado com a **tarja**.
-- Trocar o atalho, a pasta e o formato em **Ajustes**, no painel.
+- Trocar o atalho (qualquer tecla), a pasta e o formato em **Ajustes**, no painel.
 - Usar em português ou em inglês. O app segue o idioma do Windows e dá para trocar em **Ajustes**.
 - Clicar numa janela para recortá-la, ou repetir a última área.
 - Usar régua, holofote, balão de fala, carimbos, conta-gotas e qualquer cor.
@@ -57,6 +57,8 @@ a opção em **Ajustes**: o menu passa a mostrar **Atualizar** e você clica qua
 | `Ctrl+T` | copia o texto da imagem |
 | `Ctrl+P` | fixa na tela |
 | `Esc` | sai |
+
+Cada versão tem o que mudou em [CHANGELOG.md](CHANGELOG.md).
 
 ## Privacidade
 

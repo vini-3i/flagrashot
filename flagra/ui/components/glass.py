@@ -1,97 +1,60 @@
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QDialog, QMenu
 
 from flagra.ui import theme
 
-
-def _dots():
-    tile = QPixmap(28, 28)
-    tile.fill(Qt.transparent)
-    painter = QPainter(tile)
-    painter.fillRect(13, 13, 2, 2, QColor(255, 255, 255, 22))
-    painter.end()
-    return tile
+DARK, CORNERS, BORDER, CAPTION, TEXT = 20, 33, 34, 35, 36
+ROUND, ROUND_SMALL = 2, 3
 
 
-def _color(value, alpha):
-    color = QColor(value)
-    color.setAlpha(alpha)
-    return color
-
-
-def _shapes(size):
-    canvas = QPixmap(size)
-    canvas.fill(QColor(theme.BACKGROUND))
-    painter = QPainter(canvas)
+def paint(widget, painter, radius, border=None, fill=theme.SURFACE):
     painter.setRenderHint(QPainter.Antialiasing)
-    painter.setPen(Qt.NoPen)
-    width, height = size.width(), size.height()
-    for color, x, y, radius in ((_color(theme.YELLOW, 80), 0.86, 0.20, 0.20),
-                                (_color(theme.RED, 75), 0.06, 0.82, 0.19),
-                                (_color(theme.YELLOW, 40), 0.46, 0.60, 0.13)):
-        painter.setBrush(color)
-        painter.drawEllipse(QRectF(x * width - radius * width, y * height - radius * width,
-                                   2 * radius * width, 2 * radius * width))
-    painter.end()
-    return canvas
+    painter.setPen(QPen(QColor(border or theme.BORDER), 1))
+    painter.setBrush(QColor(fill))
+    painter.drawRoundedRect(QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
 
-def _blur(pixmap):
+def frosted(pixmap):
     size = pixmap.size()
     small = pixmap
-    for divisor in (4, 12, 36):
+    for divisor in (2, 4, 8):
         small = small.scaled(max(1, size.width() // divisor), max(1, size.height() // divisor),
                              Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    for divisor in (24, 17, 12, 8, 6, 4, 3, 2, 1):
+    for divisor in (6, 4, 2, 1):
         small = small.scaled(max(1, size.width() // divisor), max(1, size.height() // divisor),
                              Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    small.setDevicePixelRatio(pixmap.devicePixelRatio())
     return small
 
 
-def backdrop(size):
-    size = QSize(max(1, size.width()), max(1, size.height()))
-    frost = _blur(_shapes(size))
-    ground = QPixmap(size)
-    ground.fill(QColor(theme.BACKGROUND))
-    painter = QPainter(ground)
-    painter.setOpacity(0.55)
-    painter.drawPixmap(0, 0, frost)
-    painter.setOpacity(1)
-    painter.drawTiledPixmap(ground.rect(), _dots())
-    painter.end()
-    return ground, frost
-
-
-def paint(widget, painter, radius, border=None):
-    box = QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-    path = QPainterPath()
-    path.addRoundedRect(box, radius, radius)
-    painter.setRenderHint(QPainter.Antialiasing)
-    window = widget.window()
-    frost = getattr(window, "frost", None)
-    painter.save()
-    painter.setClipPath(path)
-    if frost is not None:
-        painter.drawPixmap(-widget.mapTo(window, QPoint(0, 0)), frost)
-    else:
-        painter.fillRect(widget.rect(), QColor(theme.SURFACE))
-    painter.fillRect(widget.rect(), QColor(255, 255, 255, 11))
-    painter.fillRect(QRectF(0, 0, widget.width(), 1.5), QColor(255, 255, 255, 40))
-    painter.restore()
-    painter.setPen(QPen(border or QColor(255, 255, 255, 28), 1))
-    painter.setBrush(Qt.NoBrush)
-    painter.drawPath(path)
-
-
-def dark_title_bar(widget):
+def _set(widget, values):
     try:
         dwm = ctypes.WinDLL("dwmapi")
         handle = wintypes.HWND(int(widget.winId()))
-        for attribute, value in ((20, 1), (34, 0x002C2C2C), (35, 0x00111111), (36, 0x00F5F5F5)):
+        for attribute, value in values:
             data = wintypes.DWORD(value)
             dwm.DwmSetWindowAttribute(handle, attribute, ctypes.byref(data), ctypes.sizeof(data))
     except (OSError, AttributeError):
         pass
+
+
+def dark_title_bar(widget):
+    _set(widget, ((DARK, 1), (BORDER, 0x002A2A2A), (CAPTION, 0x000D0D0D), (TEXT, 0x00F5F5F5)))
+
+
+def round_corners(widget):
+    _set(widget, ((CORNERS, ROUND_SMALL if isinstance(widget, QMenu) else ROUND), (BORDER, 0x003A3A3A)))
+
+
+class Chrome(QObject):
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Show:
+            if isinstance(watched, QDialog) and watched.isWindow():
+                dark_title_bar(watched)
+            elif isinstance(watched, QMenu):
+                round_corners(watched)
+        return False

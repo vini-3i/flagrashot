@@ -2,12 +2,11 @@ import ctypes
 import subprocess
 from ctypes import wintypes
 
-from PySide6.QtCore import QEventLoop, QSettings, Qt, QTimer
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QEventLoop, QSettings, QTimer
 
 from flagra.core.i18n import tr
 from flagra.services import diagnostics
-from flagra.ui.dialogs import ask, tell
+from flagra.ui.dialogs import Message, ask, tell
 
 
 
@@ -39,10 +38,8 @@ def wait_for_prtsc(seconds=10):
     hook = user32.SetWindowsHookExW(13, callback, kernel32.GetModuleHandleW(None), 0)
     if not hook:
         return False
-    notice = QMessageBox(QMessageBox.Information, "FlagraShot",
-                         tr("Aperte a tecla PrtSc agora (tenho {seconds} segundos).").format(seconds=seconds),
-                         QMessageBox.Cancel)
-    notice.setWindowFlag(Qt.WindowStaysOnTopHint)
+    notice = Message(tr("Aperte a tecla PrtSc agora (tenho {seconds} segundos).").format(seconds=seconds),
+                     refuse=tr("Cancelar"))
     notice.finished.connect(loop.quit)
     QTimer.singleShot(seconds * 1000, loop.quit)
     try:

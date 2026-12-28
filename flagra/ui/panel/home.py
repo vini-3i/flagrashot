@@ -6,11 +6,11 @@ from flagra.core import badges, resources
 from flagra.core.i18n import tr
 from flagra.services import storage
 from flagra.ui import diagnosis
+from flagra.ui import theme
 from flagra.ui.components.controls import Badge, Button, Card, SelectionFrame
 from flagra.ui.components.overlays import Popover
 from flagra.ui.components.tiles import ActionTile, ShotTile
-from flagra.ui.panel.gallery import thumbnail
-from flagra.ui.panel.shortcuts import SHORTCUTS
+from flagra.ui.panel.shortcuts import shortcut_grid
 
 RECENT = 4
 
@@ -28,8 +28,9 @@ class HomePage(QWidget):
         self.app = app
         self.panel = panel
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
         self._build_header(layout)
+        self._build_news(layout)
         self._build_hero(layout)
         self._build_actions(layout)
         self._build_recent(layout)
@@ -49,39 +50,55 @@ class HomePage(QWidget):
         names.addWidget(subtitle)
         head.addLayout(names)
         head.addStretch()
-        self.badge = Badge(tr("NOVA"))
-        head.addWidget(self.badge)
-        self.status = QLabel()
-        self.status.setObjectName("muted")
-        head.addWidget(self.status)
-        head.addSpacing(6)
         self.update_button = Button(tr("Verificar atualização"))
         self.update_button.clicked.connect(self.update_now)
         head.addWidget(self.update_button)
         layout.addLayout(head)
 
+    def _build_news(self, layout):
+        self.release_card = Card(fill=theme.RAISED)
+        self.release_card.body.setContentsMargins(18, 10, 12, 10)
+        row = QHBoxLayout()
+        self.status = QLabel()
+        self.status.setObjectName("title")
+        row.addWidget(self.status, 1)
+        self.install_button = Button(tr("Instalar agora"), "primary")
+        self.install_button.clicked.connect(self.update_now)
+        row.addWidget(self.install_button)
+        self.release_card.body.addLayout(row)
+        layout.addWidget(self.release_card)
+
     def _build_hero(self, layout):
-        hero = Card()
-        hero.body.setContentsMargins(20, 12, 24, 16)
+        hero = Card(fill=theme.YELLOW)
+        hero.body.setContentsMargins(14, 12, 26, 0)
         row = QHBoxLayout()
         column = QVBoxLayout()
-        column.setSpacing(10)
+        column.setSpacing(6)
         keys = QHBoxLayout()
-        keys.setSpacing(12)
+        keys.setSpacing(10)
         self.key = QLabel()
         self.key.setObjectName("key")
-        self.hint = label("", "muted")
-        self.frame = SelectionFrame(self.key)
+        self.hint = label("", "ink")
+        self.frame = SelectionFrame(self.key, theme.BLACK)
         keys.addWidget(self.frame)
         keys.addWidget(self.hint, 1)
         column.addLayout(keys)
-        self.capture = Button(tr("Capturar tela"), "primary")
-        self.capture.clicked.connect(lambda: self.start_capture(250))
-        column.addWidget(self.capture, alignment=Qt.AlignLeft)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(6, 0, 0, 16)
+        change = Button(tr("Trocar atalho"), "dark")
+        change.clicked.connect(self.change_key)
+        help_button = Button(tr("O PrtSc não funciona?"), "outline")
+        help_button.clicked.connect(diagnosis.run_diagnosis)
+        buttons.addWidget(change)
+        buttons.addWidget(help_button)
+        buttons.addStretch()
+        column.addLayout(buttons)
         row.addLayout(column, 1)
         mascot = QLabel()
-        mascot.setPixmap(resources.pixmap("mascot").scaledToWidth(112, Qt.SmoothTransformation))
-        row.addWidget(mascot)
+        picture = resources.pixmap("mascot").scaledToWidth(284, Qt.SmoothTransformation)
+        picture.setDevicePixelRatio(2)
+        mascot.setPixmap(picture)
+        row.addWidget(mascot, alignment=Qt.AlignBottom)
         hero.body.addLayout(row)
         layout.addWidget(hero)
 
@@ -89,12 +106,12 @@ class HomePage(QWidget):
         row = QHBoxLayout()
         row.setSpacing(10)
         self.tiles = {}
-        for key, title, detail, icon, glyph, slot in (
-                ("gif", tr("Gravar GIF"), tr("Grave um trecho"), "gravar", "", self.record_gif),
-                ("delay", tr("Em 3 segundos"), tr("Abra um menu antes"), "", "3s", lambda: self.start_capture(3000)),
-                ("again", tr("Última área"), tr("O mesmo recorte"), "refazer", "", self.repeat_area),
-                ("folder", tr("Abrir pasta"), tr("Onde ficam os prints"), "prints", "", self.app.open_folder)):
-            tile = ActionTile(title, detail, icon, glyph)
+        for key, title, detail, icon, slot in (
+                ("gif", tr("Gravar GIF"), tr("Grave um trecho"), "gravar", self.record_gif),
+                ("delay", tr("Em 3 segundos"), tr("Abra um menu antes"), "relogio", lambda: self.start_capture(3000)),
+                ("again", tr("Última área"), tr("O mesmo recorte"), "refazer", self.repeat_area),
+                ("folder", tr("Abrir pasta"), tr("Onde ficam os prints"), "pasta", self.app.open_folder)):
+            tile = ActionTile(title, detail, icon)
             tile.clicked.connect(lambda _=False, run=slot: run())
             row.addWidget(tile, 1)
             self.tiles[key] = tile
@@ -102,7 +119,7 @@ class HomePage(QWidget):
 
     def _build_recent(self, layout):
         head = QHBoxLayout()
-        head.addWidget(label(tr("RECENTES"), "section"))
+        head.addWidget(label(tr("Recentes"), "section"))
         head.addStretch()
         self.all_button = Button(tr("Ver todos"), "ghost")
         self.all_button.clicked.connect(lambda: self.panel.go(1))
@@ -113,19 +130,17 @@ class HomePage(QWidget):
         layout.addLayout(self.recent_row)
         self.empty = label(tr("Nada por aqui ainda. O primeiro print aparece neste lugar."), "muted")
         self.empty.setAlignment(Qt.AlignCenter)
-        self.empty.setFixedHeight(104)
+        self.empty.setFixedHeight(112)
         layout.addWidget(self.empty)
         self.shots = []
         self.shown = None
 
     def _build_footer(self, layout):
         footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
         self.keys_button = Button(tr("Ver atalhos"), "ghost")
         self.keys_button.clicked.connect(self.show_shortcuts)
         footer.addWidget(self.keys_button)
-        help_button = Button(tr("O PrtSc não funciona?"), "ghost")
-        help_button.clicked.connect(diagnosis.run_diagnosis)
-        footer.addWidget(help_button)
         self.news_button = Button(tr("Novidades"), "ghost")
         self.news_button.clicked.connect(self.show_news)
         footer.addWidget(self.news_button)
@@ -142,17 +157,11 @@ class HomePage(QWidget):
         self.hint.setText(tr("Aperte em qualquer lugar para capturar.") if hotkey
                           else tr("Outro programa usa o atalho. Troque em Ajustes."))
         release = self.app.updates.release
-        self.badge.setVisible(release is not None)
+        self.release_card.setVisible(release is not None)
+        self.update_button.setVisible(release is None)
         if release:
             self.status.setText(tr("Saiu a {new}. Você está na {version}.").format(new=release.version,
                                                                               version=VERSION))
-            self.update_button.setText(tr("Instalar agora"))
-            self.update_button.set_style("primary")
-        else:
-            self.status.setText(tr("Você está usando a {version}.").format(version=VERSION))
-            self.update_button.setText(tr("Verificar atualização"))
-            self.update_button.set_style("plain")
-        self.update_button.updateGeometry()
         self.news_badge.setVisible(any(kind == badges.NEW for _, kind in badges.current(self.app.config)))
         self.refresh_recent()
 
@@ -173,7 +182,7 @@ class HomePage(QWidget):
                 widget.deleteLater()
         self.shots = []
         for path, _ in stamps:
-            tile = ShotTile(path, thumbnail(path), tr("Copiar"))
+            tile = ShotTile(path, tr("Copiar"))
             tile.clicked.connect(lambda _=False, p=path: self.app.copy_file(p))
             self.recent_row.addWidget(tile, 1)
             self.shots.append(tile)
@@ -193,6 +202,10 @@ class HomePage(QWidget):
     def start_capture(self, delay):
         self.panel.hide()
         QTimer.singleShot(delay, self.app.session.start)
+
+    def change_key(self):
+        self.panel.settings.show_section("captura")
+        self.panel.go(2)
 
     def record_gif(self):
         self.panel.hide()
@@ -234,8 +247,5 @@ class HomePage(QWidget):
 
     def show_shortcuts(self):
         popover = Popover(self)
-        for keys, action in SHORTCUTS:
-            line = QLabel(f"<b>{tr(keys)}</b>&nbsp;&nbsp;&nbsp;{tr(action)}")
-            line.setContentsMargins(8, 3, 8, 3)
-            popover.body.addWidget(line)
+        popover.body.addLayout(shortcut_grid())
         popover.open_at(self.keys_button)

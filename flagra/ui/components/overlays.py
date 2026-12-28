@@ -1,10 +1,10 @@
-from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from flagra.core.i18n import tr
 from flagra.ui import theme
-from flagra.ui.components import motion
+from flagra.ui.components import glass, motion
 from flagra.ui.components.controls import Button
 
 
@@ -20,9 +20,9 @@ class Popover(QFrame):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor(255, 255, 255, 40), 1))
-        painter.setBrush(QColor(28, 28, 28, 238))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 20, 20)
+        painter.setPen(QPen(QColor("#3A3A3A"), 1))
+        painter.setBrush(QColor(theme.SURFACE))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 18, 18)
 
     def open_at(self, anchor):
         self.adjustSize()
@@ -88,11 +88,12 @@ class Toast(QWidget):
     def __init__(self, host, text, warning=False, on_click=None):
         super().__init__(host)
         self.color = theme.RED if warning else theme.YELLOW
+        self.warning = warning
         self.on_click = on_click
         self.leaving = False
         self.setAttribute(Qt.WA_DeleteOnClose)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 12, 16, 12)
+        layout.setContentsMargins(46, 13, 16, 13)
         label = QLabel(text)
         label.setTextFormat(Qt.PlainText)  # um QR Code não pode pôr HTML no aviso
         label.setWordWrap(True)
@@ -105,12 +106,20 @@ class Toast(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor(255, 255, 255, 40), 1))
-        painter.setBrush(QColor(38, 38, 38, 236))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 18, 18)
+        painter.setPen(QPen(QColor("#3A3A3A"), 1))
+        painter.setBrush(QColor(theme.RAISED))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(self.color))
-        painter.drawRoundedRect(10, 16, 3, self.height() - 32, 1.5, 1.5)
+        middle = QPointF(25, self.height() / 2)
+        painter.drawEllipse(middle, 11, 11)
+        ink = theme.WHITE if self.warning else theme.BLACK
+        painter.setPen(QPen(QColor(ink), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        if self.warning:
+            painter.drawLine(middle + QPointF(0, -5), middle + QPointF(0, 1))
+            painter.drawPoint(middle + QPointF(0, 5))
+        else:
+            painter.drawPolyline([middle + QPointF(-4.5, 0.5), middle + QPointF(-1, 4), middle + QPointF(5, -3)])
 
     def mousePressEvent(self, _event):
         if self.on_click:
@@ -132,12 +141,13 @@ class Toast(QWidget):
                        self.move, done=self.close)
 
 
-def toast(host, text, warning=False, on_click=None, top=16):
-    for other in host.findChildren(Toast, options=Qt.FindDirectChildrenOnly):
-        if other.isVisible() and not other.leaving:
-            top = max(top, other.y() + other.height() + 8)
+def toast(host, text, warning=False, on_click=None, margin=16):
     item = Toast(host, text, warning, on_click)
-    item.enter(top)
+    bottom = host.height() - margin
+    for other in host.findChildren(Toast, options=Qt.FindDirectChildrenOnly):
+        if other is not item and other.isVisible() and not other.leaving:
+            bottom = min(bottom, other.y() - 8)
+    item.enter(bottom - item.height())
     return item
 
 
@@ -148,20 +158,22 @@ class Modal(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         self.progress = 0.0
         self.closing = False
+        self.frost = None
         self.on_confirm = on_confirm
         self.box = QFrame(self)
         self.box.setObjectName("modal")
-        self.box.setFixedWidth(360)
+        self.box.setFixedWidth(400)
         layout = QVBoxLayout(self.box)
-        layout.setContentsMargins(22, 20, 22, 18)
-        layout.setSpacing(10)
+        layout.setContentsMargins(26, 24, 26, 22)
+        layout.setSpacing(12)
         heading = QLabel(title)
-        heading.setObjectName("title")
+        heading.setObjectName("dialog")
         message = self.message = QLabel(text)
         message.setTextFormat(Qt.PlainText)
         message.setWordWrap(True)
         layout.addWidget(heading)
         layout.addWidget(message)
+        layout.addSpacing(8)
         row = QHBoxLayout()
         row.addStretch()
         self.cancel = Button(tr("Cancelar"))
@@ -174,6 +186,7 @@ class Modal(QWidget):
         host.installEventFilter(self)
 
     def open(self):
+        self.frost = glass.frosted(self.parentWidget().grab())
         self.setGeometry(self.parentWidget().rect())
         self.box.adjustSize()
         self.show()
@@ -204,7 +217,11 @@ class Modal(QWidget):
         return False
 
     def paintEvent(self, _event):
-        QPainter(self).fillRect(self.rect(), QColor(0, 0, 0, round(170 * self.progress)))
+        painter = QPainter(self)
+        painter.setOpacity(self.progress)
+        if self.frost:
+            painter.drawPixmap(self.rect(), self.frost)
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 130))
 
     def mousePressEvent(self, event):
         if not self.box.geometry().contains(event.position().toPoint()):

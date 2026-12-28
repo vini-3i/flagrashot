@@ -1,5 +1,14 @@
 # Novidades
 
+## 0.1.15
+
+- Visual novo no app inteiro, com menu lateral e os Ajustes dentro dele.
+- Boas-vindas e instalador refeitos, com o andamento da instalação na tela.
+- Meus prints: miniaturas maiores, separadas por dia, e botão de copiar em cada uma.
+- Juntar prints: é só clicar nas imagens, na ordem.
+- Cortar o GIF: uma tira com os quadros, para arrastar o começo e o fim.
+- As animações seguem a opção do Windows de reduzir efeitos.
+
 ## 0.1.14
 
 - Atalhos personalizados: em Ajustes, escolha qualquer tecla para a captura e para o GIF.

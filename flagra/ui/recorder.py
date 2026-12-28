@@ -2,7 +2,7 @@ import ctypes
 import threading
 import time
 
-from PySide6.QtCore import QElapsedTimer, QMimeData, QObject, QPoint, QPointF, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QElapsedTimer, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
@@ -11,7 +11,8 @@ from flagra.services import inputs, storage
 from flagra.services.gif import GifBuilder
 from flagra.ui.shapes import cursor_polygon
 from flagra.ui.trim import TrimDialog
-from flagra.ui.theme import BLACK, RED, TOOLBAR_STYLE, WHITE, YELLOW
+from flagra.ui.components.glass import round_corners
+from flagra.ui.theme import BLACK, HOVER, MUTED, RED, TOOLBAR_STYLE, WHITE, YELLOW
 
 FRAME_MS = 100
 COUNTDOWN = 3
@@ -43,6 +44,31 @@ def make_frame(area):
         strip.setGeometry(rect)
         strips.append(strip)
     return strips
+
+
+class Dial(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(26, 26)
+        self.part = 0.0
+        self.live = False
+
+    def show_part(self, part, live):
+        self.part, self.live = part, live
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        ring = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        painter.setPen(QPen(QColor(HOVER), 3))
+        painter.drawEllipse(ring)
+        painter.setPen(QPen(QColor(YELLOW), 3, Qt.SolidLine, Qt.RoundCap))
+        painter.drawArc(ring, 90 * 16, -round(360 * 16 * self.part))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(RED if self.live else MUTED))
+        painter.drawEllipse(ring.center(), 5, 5)
+
 
 class Recorder(QObject):
     _written = Signal(str)
@@ -82,9 +108,12 @@ class Recorder(QObject):
         self.bar.setObjectName("toolbar")
         self.bar.setAttribute(Qt.WA_StyledBackground)
         self.bar.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.bar.setStyleSheet(TOOLBAR_STYLE)
+        self.bar.setStyleSheet(TOOLBAR_STYLE + "QWidget#toolbar { border-radius: 8px; }")
         layout = QHBoxLayout(self.bar)
-        layout.setContentsMargins(14, 6, 6, 6)
+        layout.setContentsMargins(12, 7, 8, 7)
+        layout.setSpacing(8)
+        self.dial = Dial()
+        layout.addWidget(self.dial)
         self.label = QLabel(tr(COUNTDOWN_TEXT).format(COUNTDOWN))
         self.label.setStyleSheet(f"color: {WHITE};")
         layout.addWidget(self.label)
@@ -117,6 +146,7 @@ class Recorder(QObject):
         for widget in (*self.frame, self.bar):
             hide_from_capture(widget)
             widget.show()
+        round_corners(self.bar)
         self.stop_button.setEnabled(False)
         self.trim_button.setEnabled(False)
         self.pause_button.setEnabled(False)
@@ -154,6 +184,7 @@ class Recorder(QObject):
                 self.keys = (pressed, now + KEYS_SHOWN)
 
     def _progress(self):
+        self.dial.show_part(self.total / (MAX_SECONDS * 1000), True)
         text = tr("Gravando {seconds} s (máximo {limit})")
         return text.format(seconds=self.total // 1000, limit=MAX_SECONDS)
 
@@ -161,6 +192,7 @@ class Recorder(QObject):
         if self.timer.isActive():
             self.timer.stop()
             self.pause_button.setText(tr("Continuar"))
+            self.dial.show_part(self.dial.part, False)
             self.label.setText(tr("Pausado em {seconds} s").format(seconds=self.total // 1000))
             return
         self.clock.restart()

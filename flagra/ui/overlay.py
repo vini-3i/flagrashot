@@ -1,8 +1,8 @@
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QPixmap,
+from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
                            QShortcut)
-from PySide6.QtWidgets import (QColorDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
-                               QToolTip, QWidget)
+from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
+                               QPushButton, QToolTip, QWidget)
 
 from flagra.core import badges, resources
 from flagra.core.i18n import tr
@@ -20,6 +20,19 @@ FEATURE_OF = {"regua": "regua", "holofote": "holofote", "balao": "balao", "carim
 TOOL_KEYS = {None: "V", "caneta": "P", "linha": "L", "seta": "S", "retangulo": "R", "marcador": "M",
              "texto": "T", "balao": "F", "numero": "N", "carimbo": "E", "tarja": "K", "borrar": "B",
              "regua": "G", "holofote": "H"}
+
+
+def tool_icon(name):
+    picture = QPixmap(str(resources.ASSETS / "tools" / f"{name}.png"))
+    dark = QPixmap(picture)
+    painter = QPainter(dark)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(dark.rect(), QColor(BLACK))
+    painter.end()
+    icon = QIcon(picture)
+    icon.addPixmap(dark, QIcon.Normal, QIcon.On)
+    icon.addPixmap(dark, QIcon.Active, QIcon.On)
+    return icon
 
 
 class Overlay(QWidget):
@@ -104,13 +117,19 @@ class Overlay(QWidget):
             button.setFocusPolicy(Qt.NoFocus)
             button.clicked.connect(slot)
             if icon:
-                button.setIcon(QIcon(str(resources.ASSETS / "tools" / f"{icon}.png")))
+                button.setIcon(tool_icon(icon))
                 button.setIconSize(QSize(20, 20))
             items.append(button)
             return button
 
         def keyed(detail, ident):
             return f"{detail} · {TOOL_KEYS[ident]}"
+
+        def divide():
+            line = QFrame()
+            line.setObjectName("divider")
+            line.setFixedSize(1, 22)
+            items.append(line)
 
         self.move_button = add(tr("Mover ou apagar"),
                                keyed(tr("Clique num desenho e arraste, ou aperte Delete"), None),
@@ -138,13 +157,16 @@ class Overlay(QWidget):
         self.color_button = add(tr("Cor"), "", self.show_colors, feature="cores")
         self.color_button.setIconSize(QSize(20, 20))
         self._show_color()
+        divide()
         add(tr("Desfazer"), "Ctrl+Z", self.undo, icon="desfazer")
         add(tr("Refazer"), "Ctrl+Y", self.redo, icon="refazer")
+        divide()
         add(tr("Copiar texto"), tr("Lê o texto da imagem · Ctrl+T"), self.copy_text, icon="ler")
         add(tr("Gravar GIF"), tr("Grava esta área"), self.record, icon="gravar", feature="gif")
         self.more_button = add(tr("Mais opções"), tr("Dados pessoais, QR Code, moldura, marca e outros"),
                                self.show_more, icon="mais")
         self.more_button.setCheckable(True)
+        divide()
         add(tr("Copiar imagem"), tr("Ctrl+C ou Enter"), self.copy, text=tr("Copiar"), name="primary")
         add(tr("Salvar arquivo"), "Ctrl+S", self.save, text=tr("Salvar"), name="secondary")
         add(tr("Fechar"), "Esc", self.cancel, icon="fechar")
@@ -158,7 +180,7 @@ class Overlay(QWidget):
     @staticmethod
     def _place(layout, items, per_row):
         for index, item in enumerate(items):
-            layout.addWidget(item, index // per_row, index % per_row)
+            layout.addWidget(item, index // per_row, index % per_row, Qt.AlignCenter)
 
     def _build_review(self):
         self.review = QWidget(self)
@@ -561,7 +583,7 @@ class Overlay(QWidget):
 
     def choose_shape(self, ident):
         self.shape_kind = ident
-        self.shape_button.setIcon(QIcon(str(resources.ASSETS / "tools" / f"{ident}.png")))
+        self.shape_button.setIcon(tool_icon(ident))
         self.hint.attach(self.shape_button, tr(SHAPE_NAMES[ident]), tr(TOOL_DETAILS[ident]))
         if self.tool != ident:
             self.choose_tool(ident)
@@ -950,9 +972,12 @@ class Overlay(QWidget):
 
         ratio = self.shot.devicePixelRatio()
         label = f"{round(rw * ratio)} × {round(rh * ratio)}"
-        box = painter.fontMetrics().boundingRect(label).adjusted(-6, -3, 6, 3)
-        box.moveBottomLeft(QPoint(x, y - 6 if y > 30 else y + box.height() + 6))
-        painter.fillRect(box, QColor(BLACK))
+        box = painter.fontMetrics().boundingRect(label).adjusted(-10, -4, 10, 4)
+        box.moveBottomLeft(QPoint(x, y - 8 if y > 34 else y + box.height() + 8))
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(BLACK))
+        painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
         painter.setPen(QColor(WHITE))
         painter.drawText(box, Qt.AlignCenter, label)
         if self.picking or self.mode not in (None, "move", "draw", "shape"):
@@ -990,6 +1015,10 @@ class Overlay(QWidget):
             y = self.pointer.y() - 20 - LOUPE
         box = QRectF(x, y, LOUPE, LOUPE)
         painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        glass = QPainterPath()
+        glass.addRoundedRect(box, 16, 16)
+        painter.setClipPath(glass)
         painter.fillRect(box, QColor(BLACK))
         painter.drawPixmap(box, self.shot, source)
         painter.setBrush(Qt.NoBrush)
@@ -997,22 +1026,25 @@ class Overlay(QWidget):
         middle = box.center()
         painter.drawLine(QPointF(box.left(), middle.y()), QPointF(box.right(), middle.y()))
         painter.drawLine(QPointF(middle.x(), box.top()), QPointF(middle.x(), box.bottom()))
-        painter.setPen(QPen(QColor(BLACK), 2))
-        painter.drawRect(box)
         if self.picking:
             tag = QRectF(box.left(), box.bottom() - 22, box.width(), 22)
             painter.fillRect(tag, QColor(BLACK))
             painter.setPen(QColor(WHITE))
             painter.drawText(tag, Qt.AlignCenter, self.color_at(self.pointer))
+        painter.setClipping(False)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor(BLACK), 3))
+        painter.drawRoundedRect(box, 16, 16)
         painter.restore()
 
     def _paint_hint(self, painter):
         message = (tr("Arraste a área do GIF. A gravação começa em seguida e Esc sai.") if self.gif_mode
                    else tr("Arraste uma área ou clique numa janela. Ctrl+A pega a tela toda e Esc sai."))
-        box = painter.fontMetrics().boundingRect(message).adjusted(-16, -9, 16, 9)
-        box.moveCenter(QPoint(self.width() // 2, 40))
+        box = painter.fontMetrics().boundingRect(message).adjusted(-22, -11, 22, 11)
+        box.moveCenter(QPoint(self.width() // 2, 44))
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor(BLACK), 2))
+        painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(YELLOW))
-        painter.drawRoundedRect(box, 9, 9)
+        painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+        painter.setPen(QColor(BLACK))
         painter.drawText(box, Qt.AlignCenter, message)

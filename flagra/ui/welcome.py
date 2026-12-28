@@ -1,12 +1,14 @@
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from flagra import APP_NAME
-from flagra.core import resources
 from flagra.core.i18n import tr
 from flagra.ui import theme
-from flagra.ui.components.controls import Button
+from flagra.ui.components import motion
+from flagra.ui.components.controls import Button, mix
+from flagra.ui.components.loader import LoadingPage
+from flagra.ui.components.scene import Scene
 
 PAGES = (
     ("Aperte {hotkey} para capturar",
@@ -17,80 +19,59 @@ PAGES = (
      "Clique no ícone perto do relógio para capturar, ou abra o painel para ver, arrastar e juntar prints."),
 )
 
+LOADING_MS = 900
 
-LOADING_MS = 1200
 
-
-class Spinner(QWidget):
-    def __init__(self):
+class Steps(QWidget):
+    def __init__(self, count):
         super().__init__()
-        self.setFixedSize(44, 44)
-        self.angle = 0
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.turn)
-
-    def turn(self):
-        self.angle = (self.angle + 8) % 360
-        self.update()
-
-    def showEvent(self, _event):
-        self.timer.start(16)
-
-    def hideEvent(self, _event):
-        self.timer.stop()
+        self.count = count
+        self.setFixedSize(count * 34, 6)
+        self.place = motion.Transition(self, motion.NORMAL)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        box = QRectF(self.rect()).adjusted(4, 4, -4, -4)
-        painter.setPen(QPen(QColor(theme.BORDER), 4))
-        painter.drawEllipse(box)
-        painter.setPen(QPen(QColor(theme.YELLOW), 4, Qt.SolidLine, Qt.RoundCap))
-        painter.drawArc(box, -self.angle * 16, 100 * 16)
+        painter.setPen(Qt.NoPen)
+        for index in range(self.count):
+            painter.setBrush(mix(theme.HOVER, theme.YELLOW, max(0.0, min(1.0, self.place.value - index + 1))))
+            painter.drawRoundedRect(QRectF(index * 34, 0, 28, 6), 3, 3)
 
 
 class Welcome(QDialog):
     def __init__(self, app):
         super().__init__()
         self.setWindowTitle(APP_NAME)
-        self.setFixedSize(440, 420)
+        self.setFixedSize(720, 420)
         hotkey = app.tray.hotkey_name or app.config.get("atalho")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 24, 32, 24)
-        layout.setSpacing(16)
-        mascot = QLabel()
-        mascot.setPixmap(resources.pixmap("mascot").scaledToWidth(120, Qt.SmoothTransformation))
-        mascot.setAlignment(Qt.AlignCenter)
-        layout.addWidget(mascot)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.scene = Scene(hotkey)
+        outer.addWidget(self.scene)
+        self.content = QWidget()
+        outer.addWidget(self.content, 1)
+        layout = QVBoxLayout(self.content)
+        layout.setContentsMargins(40, 44, 36, 30)
+        self.steps = Steps(len(PAGES))
+        layout.addWidget(self.steps)
+        layout.addSpacing(26)
         self.pages = QStackedWidget()
         for title, text in PAGES:
             page = QWidget()
             column = QVBoxLayout(page)
             column.setContentsMargins(0, 0, 0, 0)
-            column.setSpacing(10)
-            for content, name in ((tr(title).format(hotkey=hotkey), "title"), (tr(text), "muted")):
+            column.setSpacing(14)
+            for content, style in ((tr(title).format(hotkey=hotkey), "font-size: 28px; font-weight: 800;"),
+                                   (tr(text), f"font-size: 15px; color: {theme.MUTED};")):
                 line = QLabel(content)
-                line.setObjectName(name)
-                if name == "title":
-                    line.setStyleSheet("font-size: 20px; font-weight: 800;")
+                line.setStyleSheet(style)
                 line.setWordWrap(True)
-                line.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+                line.setAlignment(Qt.AlignLeft | Qt.AlignTop)
                 column.addWidget(line)
             column.addStretch()
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
-        self.loading = QWidget()
-        wait = QVBoxLayout(self.loading)
-        wait.addWidget(Spinner(), alignment=Qt.AlignHCenter)
-        text = QLabel(tr("Abrindo o painel"))
-        text.setObjectName("muted")
-        wait.addWidget(text, alignment=Qt.AlignHCenter)
-        wait.addStretch()
-        layout.addWidget(self.loading, 1)
-        self.loading.hide()
-        self.dots = QLabel()
-        self.dots.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.dots)
         row = QHBoxLayout()
         self.back = Button(tr("Voltar"), "ghost")
         self.back.clicked.connect(lambda: self.go(self.pages.currentIndex() - 1))
@@ -100,21 +81,23 @@ class Welcome(QDialog):
         row.addStretch()
         row.addWidget(self.next)
         layout.addLayout(row)
+        self.loading = LoadingPage(tr("Abrindo o painel"))
+        outer.addWidget(self.loading, 1)
+        self.loading.hide()
         self.go(0)
 
     def go(self, index):
         self.pages.setCurrentIndex(index)
-        last = index == len(PAGES) - 1
+        self.scene.play(index)
+        self.steps.place.to(index)
         self.back.setVisible(index > 0)
-        self.next.setText(tr("Começar") if last else tr("Próximo"))
+        self.next.setText(tr("Começar") if index == len(PAGES) - 1 else tr("Próximo"))
         self.next.updateGeometry()
-        self.dots.setText(" ".join(
-            f'<span style="color:{theme.YELLOW if dot == index else theme.BORDER}">●</span>'
-            for dot in range(len(PAGES))))
+        self.next.setFocus()
 
     def load(self):
-        for widget in (self.pages, self.dots, self.back, self.next):
-            widget.hide()
+        self.scene.hide()
+        self.content.hide()
         self.loading.show()
         QTimer.singleShot(LOADING_MS, self, self.finish)
 

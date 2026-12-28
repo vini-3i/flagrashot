@@ -2,7 +2,7 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from flagra.ui.theme import BORDER, MUTED, SURFACE, YELLOW
+from flagra.ui.theme import MUTED, SURFACE, YELLOW
 
 ARROW = 7
 GAP = 4
@@ -77,7 +77,7 @@ class Hint(QWidget):
 
     def _margins(self, above):
         self.above = above
-        self.column.setContentsMargins(12, 7 + (0 if above else ARROW), 12, 7 + (ARROW if above else 0))
+        self.column.setContentsMargins(14, 9 + (0 if above else ARROW), 14, 9 + (ARROW if above else 0))
         self.column.activate()
         self.resize(self.column.sizeHint())
 
@@ -90,13 +90,13 @@ class Hint(QWidget):
             box.setTop(box.top() + ARROW)
             base, tip = box.top() + 1, box.top() - ARROW
         bubble = QPainterPath()
-        bubble.addRoundedRect(box, 8, 8)
+        bubble.addRoundedRect(box, 11, 11)
         arrow = QPainterPath()
         x = self.arrow_x
         arrow.addPolygon(QPolygonF([QPointF(x - ARROW, base), QPointF(x, tip), QPointF(x + ARROW, base)]))
         arrow.closeSubpath()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor(BORDER), 1))
+        painter.setPen(QPen(QColor("#3A3A3A"), 1))
         painter.setBrush(QColor(SURFACE))
         painter.drawPath(bubble.united(arrow))

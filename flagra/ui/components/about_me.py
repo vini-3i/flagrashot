@@ -11,7 +11,7 @@ from flagra.ui.components import motion
 
 NAME, HANDLE, ROLE = "KOOPER", "@xkvini", "DESENVOLVEDOR"
 DISCORD = "#5865F2"
-TILE = 48
+TILE = 40
 LAYERS = 4
 
 
@@ -20,7 +20,7 @@ class AboutMe(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(QSize(210, 200))
+        self.setFixedSize(QSize(204, 176))
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.TabFocus)
         self.open = False
@@ -31,7 +31,7 @@ class AboutMe(QWidget):
         self._trim()
 
     def tile_area(self):
-        return QRect(self.width() - 74, self.height() - 78, 74, 78)
+        return QRect(0, self.height() - 58, 58, 58)
 
     def _trim(self):
         if self.open:
@@ -79,7 +79,7 @@ class AboutMe(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         amount = self.progress.value
-        center = QPointF(self.width() - 38, self.height() - 40)
+        center = QPointF(30, self.height() - 28)
         if amount:
             self._paint_card(painter, amount, center.x())
         for level in range(LAYERS, -1, -1):
@@ -93,7 +93,7 @@ class AboutMe(QWidget):
                 painter.setOpacity(amount * (1 - level / (LAYERS + 1)))
                 painter.setPen(QPen(QColor(DISCORD), 1.4))
                 painter.setBrush(QColor(theme.BACKGROUND))
-                painter.drawRoundedRect(QRectF(-TILE / 2, -TILE / 2, TILE, TILE), 13, 13)
+                painter.drawRoundedRect(QRectF(-TILE / 2, -TILE / 2, TILE, TILE), 11, 11)
             else:
                 self.icon.render(painter, QRectF(-TILE / 2, -TILE / 2, TILE, TILE))
             painter.restore()
@@ -108,7 +108,7 @@ class AboutMe(QWidget):
         painter.save()
         painter.setOpacity(amount)
         painter.translate(0, 10 * (1 - amount))
-        box = QRectF(1, 8, self.width() - 2, 100)
+        box = QRectF(1, 4, self.width() - 2, 100)
         shape = QPainterPath()
         shape.addRoundedRect(box, 14, 14)
         pointer = QPainterPath()
@@ -116,7 +116,7 @@ class AboutMe(QWidget):
         pointer.lineTo(pointer_x, box.bottom() + 9)
         pointer.lineTo(pointer_x + 9, box.bottom() - 1)
         pointer.closeSubpath()
-        painter.setPen(QPen(QColor(theme.BORDER), 1))
+        painter.setPen(QPen(QColor("#3A3A3A"), 1))
         painter.setBrush(QColor(theme.SURFACE))
         painter.drawPath(shape.united(pointer))
 

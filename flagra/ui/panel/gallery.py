@@ -1,42 +1,84 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from PySide6.QtCore import QFile, QMimeData, QSize, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QDrag, QGuiApplication, QIcon, QImageReader, QPixmap
+from PySide6.QtCore import QFile, QMimeData, QRectF, QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QDrag, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from flagra.core import badges, resources
+from flagra.core import resources
 from flagra.core.i18n import tr
 from flagra.services import compose, favorites, storage, tutorial
-from flagra.ui.components.controls import Badge, Button, Card
+from flagra.ui import theme
+from flagra.ui.components.controls import Button, Card, Segmented
 from flagra.ui.components.overlays import Modal, Popover, Tooltip
+from flagra.ui.components.pictures import SHARPNESS, cover, paint_cover
 from flagra.ui.tutorial import TutorialDialog
 
 COLUMNS, PAGE = 3, 12
 ALL = 100_000
-THUMB = QSize(150, 96)
+THUMB = QSize(240, 132)
+FILTERS = {"todos": "Todos", "favoritos": "Favoritos"}
+PERIODS = ((0, "Hoje"), (1, "Ontem"), (7, "Últimos 7 dias"))
+OLDER = "Mais antigos"
 
 
-def thumbnail(path):
-    reader = QImageReader(str(path))
-    size = reader.size()
-    if size.isValid():
-        reader.setScaledSize(size.scaled(THUMB, Qt.KeepAspectRatio))
-    return QPixmap.fromImage(reader.read())
+def period(day, today):
+    age = (today - day).days
+    return next((name for limit, name in PERIODS if age <= limit), OLDER)
 
 
-class Thumbnail(QLabel):
-    def __init__(self, path, open_file=None):
+def icon_button(icon, name, slot):
+    button = Button("", "ghost")
+    button.setIcon(QIcon(str(resources.ASSETS / "tools" / f"{icon}.png")))
+    button.setFixedSize(34, 34)
+    button.setAccessibleName(name)
+    button.clicked.connect(lambda _=False: slot())
+    Tooltip(button, name)
+    return button
+
+
+class Thumbnail(QWidget):
+    def __init__(self, path, open_file=None, choose=None):
         super().__init__()
         self.path = path
         self.open_file = open_file
+        self.choose = choose
+        self.place = 0
         self.pressed = None
-        self.setPixmap(thumbnail(path))
-        self.setAlignment(Qt.AlignCenter)
+        self.picture = cover(path, THUMB)
         self.setFixedHeight(THUMB.height())
-        self.setCursor(Qt.OpenHandCursor)
+        self.setCursor(Qt.PointingHandCursor if choose else Qt.OpenHandCursor)
+
+    def set_place(self, place):
+        self.place = place
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        box = QRectF(self.rect())
+        paint_cover(painter, box, self.picture, 12)
+        if not self.choose:
+            return
+        painter.setRenderHint(QPainter.Antialiasing)
+        if not self.place:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 90))
+            painter.drawRoundedRect(box, 12, 12)
+        mark = QRectF(10, 10, 30, 30)
+        painter.setPen(QColor(theme.BLACK if self.place else theme.WHITE))
+        painter.setBrush(QColor(theme.YELLOW) if self.place else QColor(0, 0, 0, 120))
+        painter.drawEllipse(mark)
+        if self.place:
+            font = QFont(painter.font())
+            font.setPixelSize(15)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.drawText(mark, Qt.AlignCenter, str(self.place))
 
     def mousePressEvent(self, event):
+        if self.choose and event.button() == Qt.LeftButton:
+            self.choose(self.path)
+            return
         self.pressed = event.position() if event.button() == Qt.LeftButton else None
 
     def mouseMoveEvent(self, event):
@@ -47,7 +89,7 @@ class Thumbnail(QLabel):
             self.start_drag()
 
     def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.LeftButton and self.open_file:
+        if event.button() == Qt.LeftButton and self.open_file and not self.choose:
             self.open_file(self.path)
 
     def drag_data(self):
@@ -58,8 +100,37 @@ class Thumbnail(QLabel):
     def start_drag(self):
         drag = QDrag(self)
         drag.setMimeData(self.drag_data())
-        drag.setPixmap(self.pixmap())
+        picture = QPixmap(self.picture)
+        picture.setDevicePixelRatio(SHARPNESS)
+        drag.setPixmap(picture)
         drag.exec(Qt.CopyAction)
+
+
+class ShotCard(Card):
+    def __init__(self, page, path, taken, favorite):
+        super().__init__(hover_border=True)
+        self.path = path
+        self.body.setContentsMargins(8, 8, 8, 6)
+        self.body.setSpacing(4)
+        self.picture = Thumbnail(path, page.open_file, page.choose if page.picking else None)
+        self.body.addWidget(self.picture)
+        row = QHBoxLayout()
+        row.setContentsMargins(6, 0, 0, 0)
+        row.setSpacing(0)
+        stamp = QLabel(taken.strftime(tr("%d/%m às %H:%M")))
+        stamp.setObjectName("muted")
+        stamp.setFixedHeight(34)
+        Tooltip(stamp, path.name)
+        row.addWidget(stamp)
+        row.addStretch()
+        if not page.picking:
+            row.addWidget(icon_button("copiar", tr("Copiar"), lambda: page.app.copy_file(path)))
+            row.addWidget(icon_button("favorito" if favorite else "estrela",
+                                      tr("Tirar dos favoritos") if favorite else tr("Favoritar: a limpeza não apaga"),
+                                      lambda: page.toggle_favorite(path)))
+            more = icon_button("mais", tr("Mais opções"), lambda: page.menu(path, more))
+            row.addWidget(more)
+        self.body.addLayout(row)
 
 
 class GalleryPage(QWidget):
@@ -71,29 +142,19 @@ class GalleryPage(QWidget):
         head = QHBoxLayout()
         title = QLabel(tr("Meus prints"))
         title.setObjectName("heading")
-        self.folder_button = Button(tr("Abrir pasta"))
-        self.folder_button.clicked.connect(app.open_folder)
         head.addWidget(title)
         head.addStretch()
         self.picking = False
         self.chosen = []
         self.only_favorites = False
         self.limit = PAGE
-        kind = badges.badge(app.config, "favoritos")
-        if kind:
-            head.addWidget(Badge.of(kind))
-        self.favorite_button = Button(tr("Favoritos"))
-        self.favorite_button.clicked.connect(self.toggle_filter)
-        self.column_button = Button(tr("Em coluna"), "primary")
-        self.column_button.clicked.connect(lambda: self.join(False))
-        self.row_button = Button(tr("Lado a lado"), "primary")
-        self.row_button.clicked.connect(lambda: self.join(True))
-        self.steps_button = Button(tr("Passo a passo"), "primary")
-        self.steps_button.clicked.connect(self.steps)
+        self.filter = Segmented(FILTERS, "todos", label=lambda key: tr(FILTERS[key]))
+        self.filter.changed.connect(self.show_filter)
         self.join_button = Button(tr("Juntar prints"))
         self.join_button.clicked.connect(self.toggle_picking)
-        for button in (self.favorite_button, self.column_button, self.row_button, self.steps_button,
-                       self.join_button, self.folder_button):
+        self.folder_button = Button(tr("Abrir pasta"))
+        self.folder_button.clicked.connect(app.open_folder)
+        for button in (self.filter, self.join_button, self.folder_button):
             head.addWidget(button)
         layout.addLayout(head)
         self.tip = QLabel()
@@ -103,17 +164,42 @@ class GalleryPage(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         column = QVBoxLayout(content)
-        column.setContentsMargins(0, 8, 8, 0)
+        column.setContentsMargins(0, 4, 10, 12)
         column.setAlignment(Qt.AlignTop)
         self.grid = QGridLayout()
-        self.grid.setSpacing(10)
+        self.grid.setSpacing(12)
+        for number in range(COLUMNS):
+            self.grid.setColumnStretch(number, 1)
         column.addLayout(self.grid)
         self.more_button = Button(tr("Ver mais"))
         self.more_button.clicked.connect(self.show_more)
         column.addWidget(self.more_button, alignment=Qt.AlignHCenter)
         scroll.setWidget(content)
-        layout.addWidget(scroll)
+        layout.addWidget(scroll, 1)
         self.cards = []
+        self._build_bar(layout)
+
+    def _build_bar(self, layout):
+        self.bar = Card(fill=theme.RAISED)
+        self.bar.body.setContentsMargins(18, 10, 12, 10)
+        row = QHBoxLayout()
+        self.count = QLabel()
+        self.count.setObjectName("title")
+        row.addWidget(self.count, 1)
+        self.column_button = Button(tr("Em coluna"), "primary")
+        self.column_button.clicked.connect(lambda: self.join(False))
+        self.row_button = Button(tr("Lado a lado"), "primary")
+        self.row_button.clicked.connect(lambda: self.join(True))
+        self.steps_button = Button(tr("Passo a passo"), "primary")
+        self.steps_button.clicked.connect(self.steps)
+        self.actions = (self.column_button, self.row_button, self.steps_button)
+        for button in self.actions:
+            row.addWidget(button)
+        cancel = Button(tr("Cancelar"), "ghost")
+        cancel.clicked.connect(self.toggle_picking)
+        row.addWidget(cancel)
+        self.bar.body.addLayout(row)
+        layout.addWidget(self.bar)
 
     def files(self):
         folder = self.app.config.get("pasta")
@@ -129,13 +215,11 @@ class GalleryPage(QWidget):
             widget.hide()
             widget.deleteLater()
         self.cards = []
-        several = self.picking and len(self.chosen) > 1
-        for button in (self.column_button, self.row_button, self.steps_button):
-            button.setVisible(several)
-        self.favorite_button.setVisible(not self.picking)
-        self.folder_button.setVisible(not self.picking)
-        self.favorite_button.set_style("primary" if self.only_favorites else "plain")
-        self.tip.setText(tr("Clique em Escolher na ordem em que quer juntar.") if self.picking
+        self.bar.setVisible(self.picking)
+        for button in (self.filter, self.join_button, self.folder_button):
+            button.setVisible(not self.picking)
+        self.show_places()
+        self.tip.setText(tr("Clique nos prints na ordem em que quer juntar.") if self.picking
                          else tr("Arraste uma imagem para mandar em outro programa. Dois cliques abrem."))
         files, more = self.files()
         self.more_button.setVisible(more)
@@ -143,24 +227,56 @@ class GalleryPage(QWidget):
             self.grid.addWidget(self._empty(), 0, 0, 1, COLUMNS)
             return
         marked = favorites.load(self.app.config)
-        for index, path in enumerate(files):
-            card = self._card(path, str(path) in marked)
-            self.grid.addWidget(card, index // COLUMNS, index % COLUMNS)
+        today = date.today()
+        shown, line, place = None, -1, COLUMNS
+        for path in files:
+            try:
+                taken = datetime.fromtimestamp(path.stat().st_mtime)
+            except OSError:
+                continue
+            name = period(taken.date(), today)
+            if name != shown:
+                shown, line, place = name, line + 1, COLUMNS
+                heading = QLabel(tr(name))
+                heading.setObjectName("section")
+                self.grid.addWidget(heading, line, 0, 1, COLUMNS)
+            if place == COLUMNS:
+                line, place = line + 1, 0
+            card = ShotCard(self, path, taken, str(path) in marked)
+            self.grid.addWidget(card, line, place)
             self.cards.append(card)
+            place += 1
+        self.show_places()
+
+    def show_places(self):
+        for card in self.cards:
+            card.picture.set_place(self.chosen.index(card.path) + 1 if card.path in self.chosen else 0)
+        self.count.setText(tr("Escolhidos: {count}").format(count=len(self.chosen)))
+        for button in self.actions:
+            button.setEnabled(len(self.chosen) > 1)
 
     def _empty(self):
         card = Card()
-        if self.only_favorites:
-            card.body.addWidget(QLabel(tr("Nenhum favorito ainda.\nClique na estrela de um print.")))
-            return card
-        card.body.addWidget(QLabel(tr("Nenhum print salvo ainda.\nOs que você salvar aparecem aqui.")))
-        capture = Button(tr("Capturar tela"), "primary")
-        capture.clicked.connect(lambda: self.panel.home.start_capture(250))
-        card.body.addWidget(capture, alignment=Qt.AlignLeft)
+        card.body.setContentsMargins(24, 34, 24, 34)
+        card.body.setSpacing(14)
+        owl = QLabel()
+        picture = resources.pixmap("mascot").scaledToWidth(220, Qt.SmoothTransformation)
+        picture.setDevicePixelRatio(2)
+        owl.setPixmap(picture)
+        text = QLabel(tr("Nenhum favorito ainda.\nClique na estrela de um print.") if self.only_favorites
+                      else tr("Nenhum print salvo ainda.\nOs que você salvar aparecem aqui."))
+        text.setAlignment(Qt.AlignCenter)
+        text.setStyleSheet("font-size: 15px;")
+        for widget in (owl, text):
+            card.body.addWidget(widget, alignment=Qt.AlignHCenter)
+        if not self.only_favorites:
+            capture = Button(tr("Capturar tela"), "primary")
+            capture.clicked.connect(lambda: self.panel.home.start_capture(250))
+            card.body.addWidget(capture, alignment=Qt.AlignHCenter)
         return card
 
-    def toggle_filter(self):
-        self.only_favorites = not self.only_favorites
+    def show_filter(self, name):
+        self.only_favorites = name == "favoritos"
         self.refresh()
 
     def toggle_favorite(self, path):
@@ -170,38 +286,6 @@ class GalleryPage(QWidget):
     def show_more(self):
         self.limit += PAGE
         self.refresh()
-
-    def _card(self, path, favorite):
-        card = Card(hover_border=True)
-        picture = Thumbnail(path, self.open_file)
-        card.body.addWidget(picture)
-        row = QHBoxLayout()
-        when = datetime.fromtimestamp(path.stat().st_mtime)
-        date = QLabel(when.strftime(tr("%d/%m às %H:%M")))
-        date.setObjectName("muted")
-        Tooltip(date, path.name)
-        if self.picking:
-            place = self.chosen.index(path) + 1 if path in self.chosen else 0
-            more = Button(tr("{number}º").format(number=place) if place else tr("Escolher"),
-                          "primary" if place else "plain")
-            more.clicked.connect(lambda: self.choose(path))
-        else:
-            more = Button("•••", "ghost")
-            more.clicked.connect(lambda: self.menu(path, more))
-        row.addWidget(date)
-        row.addStretch()
-        if not self.picking:
-            star = Button("", "ghost")
-            icon = "favorito" if favorite else "estrela"
-            star.setIcon(QIcon(str(resources.ASSETS / "tools" / f"{icon}.png")))
-            star.setFixedWidth(48)
-            star.setAccessibleName(tr("Favoritos"))
-            star.clicked.connect(lambda: self.toggle_favorite(path))
-            Tooltip(star, tr("Tirar dos favoritos") if favorite else tr("Favoritar: a limpeza não apaga"))
-            row.addWidget(star)
-        row.addWidget(more)
-        card.body.addLayout(row)
-        return card
 
     def menu(self, path, anchor):
         popover = Popover(self)
@@ -219,8 +303,6 @@ class GalleryPage(QWidget):
     def toggle_picking(self):
         self.picking = not self.picking
         self.chosen = []
-        self.join_button.setText(tr("Cancelar") if self.picking else tr("Juntar prints"))
-        self.join_button.updateGeometry()
         self.refresh()
 
     def choose(self, path):
@@ -228,7 +310,7 @@ class GalleryPage(QWidget):
             self.chosen.remove(path)
         else:
             self.chosen.append(path)
-        self.refresh()
+        self.show_places()
 
     def join(self, side_by_side):
         images = [QPixmap(str(path)) for path in self.chosen]

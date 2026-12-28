@@ -1,27 +1,24 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from flagra import APP_NAME, VERSION
-from flagra.core import badges, errors, hotkeys, i18n, resources
+from flagra.core import badges, errors, hotkeys, i18n
 from flagra.core.config import FORMATS, GIF_HOTKEYS, HOTKEYS
 from flagra.core.i18n import LANGUAGES, tr
 from flagra.services import backup, cleanup, favorites, notifications, startup, storage
 from flagra.ui import theme
-from flagra.ui.components.controls import Badge, Button, Card, Dropdown, Switch
+from flagra.ui.components.controls import Badge, Button, Card, Dropdown, Segmented, Switch
 from flagra.ui.components.hotkey_picker import HotkeyPicker, KeyCapture
 from flagra.ui.components.overlays import Modal
-from flagra.ui.panel.shortcuts import SHORTCUTS
+from flagra.ui.panel.shortcuts import shortcut_grid
 
 CORNER_LABELS = {"inferior-direito": "Embaixo, à direita", "inferior-esquerdo": "Embaixo, à esquerda",
                  "superior-direito": "Em cima, à direita", "superior-esquerdo": "Em cima, à esquerda"}
 CLEANUP_LABELS = {"nunca": "Nunca", "7": "Após 7 dias", "30": "Após 30 dias", "90": "Após 90 dias"}
-
-ICONS = {"captura": "mover", "arquivos": "prints", "gif": "gravar", "marca": "marca", "avisos": "balao",
-         "geral": "ajustes", "atalhos": "texto", "sobre": "favorito"}
 
 SECTIONS = (
     ("captura", "Captura", "O que acontece quando você aperta o atalho."),
@@ -93,31 +90,17 @@ class SettingsPage(QWidget):
         self.current = "captura"
 
         layout = QVBoxLayout(self)
-        title = QLabel(tr("Ajustes"))
-        title.setObjectName("heading")
-        layout.addWidget(title)
-        body = QHBoxLayout()
-        body.setSpacing(18)
-        layout.addLayout(body)
-
-        side = QVBoxLayout()
-        side.setContentsMargins(0, 8, 0, 0)
-        side.setSpacing(2)
-        body.addLayout(side)
         self.stack = QStackedWidget()
-        body.addWidget(self.stack, 1)
+        layout.addWidget(self.stack)
 
         self.tabs = {}
         columns = {}
         for key, name, detail in SECTIONS:
             tab = Button(tr(name), "ghost", Qt.AlignLeft)
-            tab.setFixedWidth(170)
-            tab.setIcon(QIcon(str(resources.ASSETS / "tools" / f"{ICONS[key]}.png")))
+            tab.setFixedHeight(31)
             tab.clicked.connect(lambda _=False, k=key: self.show_section(k))
-            side.addWidget(tab)
             self.tabs[key] = tab
             columns[key] = self._page(name, detail)
-        side.addStretch()
 
         builders = {"captura": self._capture, "arquivos": self._files, "gif": self._gif, "marca": self._mark,
                     "avisos": self._alerts, "geral": self._general, "atalhos": self._shortcuts,
@@ -134,11 +117,11 @@ class SettingsPage(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         column = QVBoxLayout(content)
-        column.setContentsMargins(0, 8, 8, 0)
-        column.setSpacing(10)
+        column.setContentsMargins(0, 0, 10, 12)
+        column.setSpacing(12)
         scroll.setWidget(content)
         heading = QLabel(tr(name))
-        heading.setObjectName("title")
+        heading.setObjectName("heading")
         text = QLabel(tr(detail))
         text.setObjectName("muted")
         text.setWordWrap(True)
@@ -153,7 +136,8 @@ class SettingsPage(QWidget):
             heading.setObjectName("section")
             column.addWidget(heading)
         card = Card()
-        card.body.setSpacing(10)
+        card.body.setContentsMargins(20, 16, 20, 16)
+        card.body.setSpacing(14)
         column.addWidget(card)
         return card
 
@@ -180,17 +164,17 @@ class SettingsPage(QWidget):
 
     def _files(self, column):
         config = self.app.config
-        card = self._card(column, "SALVAR")
+        card = self._card(column, "Salvar")
         self.folder_hint = row(card, "Onde salvar", "",
                                side_by_side(button("Abrir pasta", self.app.open_folder),
                                             button("Escolher pasta", self.choose_folder)))
-        self.format = Dropdown(FORMATS, config.get("formato"))
+        self.format = Segmented(FORMATS, config.get("formato"), label=str.upper)
         self.format.changed.connect(lambda value: self.save("formato", value))
         row(card, "Formato", "PNG é mais nítido, JPG é menor", self.format)
         self._switch_row(card, "salvar_direto", "Salvar sem perguntar o nome",
                          "O arquivo ganha a data e a hora")
 
-        card = self._card(column, "ESPAÇO")
+        card = self._card(column, "Espaço")
         self.usage = row(card, "Prints guardados", "", button("Atualizar", self.refresh))
         self.cleanup = Dropdown(CLEANUP_LABELS, config.get("limpeza"),
                                 label=lambda choice: tr(CLEANUP_LABELS[choice]))
@@ -243,29 +227,18 @@ class SettingsPage(QWidget):
 
     def _general(self, column):
         card = self._card(column)
-        self.language = Dropdown(LANGUAGES, i18n.current, label=LANGUAGES.get)
+        self.language = Segmented(LANGUAGES, i18n.current, label=LANGUAGES.get)
         self.language.changed.connect(self.change_language)
         row(card, "Idioma", "Português ou inglês", self.language)
         self.startup = Switch(startup.is_enabled())
         self.startup.toggled.connect(self.change_startup)
         row(card, "Abrir junto com o Windows", "Para o atalho funcionar desde o começo", self.startup)
-        card = self._card(column, "ATUALIZAÇÕES")
+        card = self._card(column, "Atualizações")
         for key, text, description in SWITCHES:
             self._switch_row(card, key, text, description)
 
     def _shortcuts(self, column):
-        card = self._card(column)
-        card.body.setSpacing(7)
-        for keys, action in SHORTCUTS:
-            line = QHBoxLayout()
-            name = QLabel(tr(keys))
-            name.setObjectName("title")
-            name.setFixedWidth(150)
-            what = QLabel(tr(action))
-            what.setObjectName("muted")
-            line.addWidget(name)
-            line.addWidget(what, 1)
-            card.body.addLayout(line)
+        self._card(column).body.addLayout(shortcut_grid())
 
     def _about(self, column):
         card = self._card(column)
@@ -278,7 +251,7 @@ class SettingsPage(QWidget):
         row(card, "Registro de erros", "Ajuda a descobrir o que deu errado",
             button("Abrir pasta", self.open_log))
 
-        card = self._card(column, "SEUS AJUSTES")
+        card = self._card(column, "Seus ajustes")
         row(card, "Cópia dos ajustes", "Para levar a outro computador. Pastas e imagens não vão junto",
             side_by_side(button("Trazer", self.import_settings), button("Guardar", self.export_settings)),
             badges.badge(self.app.config, "backup"))

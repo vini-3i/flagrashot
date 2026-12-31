@@ -17,7 +17,7 @@ DEFAULTS = {"atalho": "PrtSc", "atalho_gif": "Ctrl+Shift+PrtSc", "pasta": "", "f
             "idioma": "", "selos": "",
             "cor": "#E10600", "espessura": 4, "som": "windows", "som_arquivo": "",
             "limpeza": "nunca", "boas_vindas": False,
-            "ponteiro": False, "copiar_ao_salvar": False, "ultima_area": "", "favoritos": "", "gif_cliques": False, "gif_teclas": False,
+            "ponteiro": False, "copiar_ao_salvar": False, "ultima_area": "", "favoritos": "", "links": "", "link_aceito": False, "gif_cliques": False, "gif_teclas": False,
             "marca": False, "marca_texto": "", "marca_logo": "", "marca_canto": "inferior-direito"}
 
 

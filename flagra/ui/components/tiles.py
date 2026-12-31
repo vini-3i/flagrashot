@@ -3,10 +3,11 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
 from flagra.core import resources
+from flagra.services import storage
 from flagra.ui import theme
 from flagra.ui.components import glass, motion
 from flagra.ui.components.controls import mix
-from flagra.ui.components.pictures import cover, paint_cover
+from flagra.ui.components.pictures import cover, paint_cover, paint_tag
 
 
 class _Tile(QAbstractButton):
@@ -80,6 +81,8 @@ class ShotTile(_Tile):
         painter.setRenderHint(QPainter.Antialiasing)
         box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         paint_cover(painter, box, self.picture, 14)
+        if storage.is_gif(self.path):
+            paint_tag(painter, box, "GIF")
         amount = max(self.hover.value, float(self.hasFocus()))
         painter.setPen(self.border())
         painter.setBrush(QColor(0, 0, 0, round(165 * amount)))

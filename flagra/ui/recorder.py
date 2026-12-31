@@ -2,7 +2,7 @@ import ctypes
 import threading
 import time
 
-from PySide6.QtCore import QElapsedTimer, QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
@@ -12,6 +12,7 @@ from flagra.services.gif import GifBuilder
 from flagra.ui.shapes import cursor_polygon
 from flagra.ui.trim import TrimDialog
 from flagra.ui.components.glass import round_corners
+from flagra.ui.components.pictures import file_data
 from flagra.ui.theme import BLACK, HOVER, MUTED, RED, TOOLBAR_STYLE, WHITE, YELLOW
 
 FRAME_MS = 100
@@ -326,7 +327,5 @@ class Recorder(QObject):
         if error:
             self.finished(None, error)
             return
-        data = QMimeData()
-        data.setUrls([QUrl.fromLocalFile(str(self.path))])
-        QGuiApplication.clipboard().setMimeData(data)
+        QGuiApplication.clipboard().setMimeData(file_data(self.path))
         self.finished(self.path, None)

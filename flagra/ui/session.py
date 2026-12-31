@@ -4,10 +4,12 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from flagra import APP_NAME
 from flagra.core.i18n import tr
-from flagra.services import desktop, storage
+from flagra.services import desktop, share, storage
+from flagra.ui import dialogs
 from flagra.ui.overlay import Overlay
 from flagra.ui.pin import PinWindow
 from flagra.ui.recorder import Recorder
+from flagra.ui.text_dialog import TextDialog
 
 
 class CaptureSession:
@@ -18,6 +20,8 @@ class CaptureSession:
         self.asking_path = False
         self.pins = []
         self.recorder = None
+        self.reading = None
+        self.sharer = share.Sharer()
 
     @property
     def busy(self):
@@ -131,6 +135,18 @@ class CaptureSession:
         window.destroyed.connect(lambda *_: self.pins.remove(window))
         window.show()
 
+    def review_text(self, image, text):
+        if self.reading:
+            self.reading.close()
+        window = self.reading = TextDialog(image, text)
+        window.destroyed.connect(lambda *_: self._forget_text(window))
+        window.show()
+        window.activateWindow()
+
+    def _forget_text(self, window):
+        if self.reading is window:
+            self.reading = None
+
     def record(self, overlay, area):
         screen = overlay.screen_of_shot
         self.close()
@@ -147,6 +163,52 @@ class CaptureSession:
 
     def copied(self):
         self.notify(tr("Copiado. Agora é só colar."))
+
+    def publish(self, image):
+        if not self._may_publish():
+            self._show_again()
+            return
+        self.close()
+        self.notify(tr("Publicando a imagem..."))
+
+        def finished(link, error, review=False):
+            clipboard = QGuiApplication.clipboard()
+            if error:
+                clipboard.setPixmap(image)
+                self.notify(tr("{error} A imagem foi copiada, para você não perder.").format(error=error), warning=True)
+                return
+            share.remember(self.config, link)
+            clipboard.setText(link.url)
+            if review:
+                self.notify(tr("Link copiado, mas ele só abre depois que alguém conferir a imagem."), warning=True)
+                return
+            self.notify(tr("Link copiado. Clique aqui para abrir."),
+                        on_click=lambda: QDesktopServices.openUrl(QUrl(link.url)))
+
+        self.sharer.publish(image, finished)
+
+    def _may_publish(self):
+        if self.config.get("link_aceito"):
+            return True
+        self._step_aside()
+        accepted = dialogs.ask(tr("A imagem vai para o site do FlagraShot e quem tiver o link consegue ver, "
+                                  "sem senha. Ela sai do ar em 30 dias, e você pode apagar antes em Ajustes, "
+                                  "Links.\n\nConfira se não aparece nada particular. Publicar?"))
+        self.asking_path = False
+        if accepted:
+            self.config.set("link_aceito", True)
+        return accepted
+
+    def _step_aside(self):
+        self.asking_path = True
+        for overlay in self.overlays:
+            overlay.hide()
+
+    def _show_again(self):
+        for overlay in self.overlays:
+            overlay.showFullScreen()
+            if not overlay.selection.isEmpty():
+                overlay.activateWindow()
 
     def save(self, image):
         extension = self.config.get("formato")
@@ -167,15 +229,10 @@ class CaptureSession:
             return
         if path:
             QMessageBox.warning(None, APP_NAME, tr("Não deu para salvar em:\n{path}").format(path=path))
-        for overlay in self.overlays:
-            overlay.showFullScreen()
-            if not overlay.selection.isEmpty():
-                overlay.activateWindow()
+        self._show_again()
 
     def _ask_path(self, suggestion, extension):
-        self.asking_path = True
-        for overlay in self.overlays:
-            overlay.hide()
+        self._step_aside()
         filters = ["PNG (*.png)", "JPEG (*.jpg *.jpeg)"]
         if extension == "jpg":
             filters.reverse()

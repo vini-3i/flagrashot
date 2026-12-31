@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
                            QShortcut)
@@ -6,10 +8,10 @@ from PySide6.QtWidgets import (QColorDialog, QFrame, QGridLayout, QHBoxLayout, Q
 
 from flagra.core import badges, resources
 from flagra.core.i18n import tr
-from flagra.services import compose, ocr, qr, sensitive
+from flagra.services import compose, layout, ocr, qr, sensitive, share
 from flagra.ui.hint import Hint
 from flagra.ui.shapes import (COLORS, DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH, SHAPE_NAMES, SHAPES, STAMPS,
-                              TOOL_DETAILS, TOOLS, Shape, paint_all, paint_stamp)
+                              TOOL_DETAILS, TOOLS, Shape, paint_all, paint_stamp, straight)
 from flagra.ui.components.controls import BADGE_COLORS
 from flagra.ui.theme import ACCENT, BLACK, RED, TOOLBAR_STYLE, WHITE, YELLOW
 
@@ -52,6 +54,9 @@ class Overlay(QWidget):
         self.editor = None
         self.history = []
         self.undone = []
+        self.lost = None
+        self.drawn = False
+        self.editing = None
         self.picked = None
         self.before = []
         self.shape_kind = "retangulo"
@@ -89,10 +94,12 @@ class Overlay(QWidget):
         for keys, slot in (("Ctrl+C", self.copy), ("Return", self.accept), ("Enter", self.accept),
                            ("Ctrl+S", self.save), ("Ctrl+A", self.select_all),
                            ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo),
-                           ("Ctrl+Shift+Z", self.redo), ("Ctrl+T", self.copy_text),
+                           ("Ctrl+Shift+Z", self.redo), ("Ctrl+T", self.copy_text), ("Ctrl+Shift+T", self.review_text),
                            ("Ctrl+P", self.pin), ("Delete", self.delete_shape),
                            ("Backspace", self.delete_shape), ("C", self.copy_color), ("Esc", self.cancel)):
             QShortcut(QKeySequence(keys), self, activated=slot)
+        if share.enabled():
+            QShortcut(QKeySequence("Ctrl+L"), self, activated=self.publish)
         for ident, key in TOOL_KEYS.items():
             QShortcut(QKeySequence(key), self, activated=lambda i=ident: self.use_tool(i))
 
@@ -163,6 +170,8 @@ class Overlay(QWidget):
         divide()
         add(tr("Copiar texto"), tr("Lê o texto da imagem · Ctrl+T"), self.copy_text, icon="ler")
         add(tr("Gravar GIF"), tr("Grava esta área"), self.record, icon="gravar", feature="gif")
+        if share.enabled():
+            add(tr("Publicar link"), tr("Envia a imagem e copia o endereço · Ctrl+L"), self.publish, icon="link", feature="link")
         self.more_button = add(tr("Mais opções"), tr("Dados pessoais, QR Code, moldura, marca e outros"),
                                self.show_more, icon="mais")
         self.more_button.setCheckable(True)
@@ -290,6 +299,13 @@ class Overlay(QWidget):
             self.remember_area()
             self.session.save(self.output())
 
+    def publish(self):
+        self.commit_text()
+        if not self.selection.isEmpty() and not self._still_searching():
+            self.confirm_review()
+            self.remember_area()
+            self.session.publish(self.output())
+
     def remember_area(self):
         config = getattr(self.session, "config", None)
         if config and not self.locked:
@@ -316,15 +332,30 @@ class Overlay(QWidget):
         self.shapes.append(shape)
         self.picked = None
 
+    def keep_drawings(self):
+        self.drawn = any(shape is not self.cursor_shape for shape in self.shapes)
+        if self.drawn:
+            self.lost = QRect(self.selection), list(self.shapes), list(self.history), list(self.undone)
+
+    def restore_drawings(self):
+        self.selection, self.shapes, self.history, self.undone = self.lost
+        self.lost = None
+        self.picked = None
+
     def undo(self):
-        if self.history and not self.mode:
+        if self.editing is not None:
+            return
+        if not self.history and self.lost and not self.mode:
+            self.restore_drawings()
+            self.refresh()
+        elif self.history and not self.mode:
             self.undone.append(list(self.shapes))
             self.shapes = self.history.pop()
             self.picked = None
             self.update()
 
     def redo(self):
-        if self.undone and not self.mode:
+        if self.undone and not self.mode and self.editing is None:
             self.history.append(list(self.shapes))
             self.shapes = self.undone.pop()
             self.picked = None
@@ -367,6 +398,9 @@ class Overlay(QWidget):
     def copy_text(self):
         self._read(self._copy_lines)
 
+    def review_text(self):
+        self._read(lambda lines, area: self._copy_lines(lines, area, review=True))
+
     def read_qr(self):
         self.commit_text()
         if self.selection.isEmpty() or self._still_searching():
@@ -381,7 +415,7 @@ class Overlay(QWidget):
         self.session.notify(tr("QR copiado: {text}").format(text=text[:120]))
 
     def redact_sensitive(self):
-        self._read(self._cover_lines)
+        self._read(self._cover_readings, closely=True)
         self.searching = self.reading
 
     def _still_searching(self):
@@ -389,7 +423,7 @@ class Overlay(QWidget):
             self._tell(tr("Ainda procurando dados. Espere um instante."))
         return self.searching
 
-    def _read(self, then):
+    def _read(self, then, closely=False):
         self.commit_text()
         if self.selection.isEmpty() or self.reading:
             return
@@ -407,21 +441,41 @@ class Overlay(QWidget):
             else:
                 then(lines, area)
 
-        ocr.read(self.cropped(), finished)
+        (ocr.read_closely if closely else ocr.read)(self.cropped(), finished)
 
     def _tell(self, message):
         QToolTip.showText(self.toolbar.mapToGlobal(QPoint(0, 0)), message, self)
 
-    def _copy_lines(self, lines, _area):
-        text = "\n".join(" ".join(word for word, _ in line) for line in lines)
+    def _copy_lines(self, lines, _area, review=False):
+        text = layout.to_text(lines)
         if not text:
             self._tell(tr("Não achei texto nessa área."))
             return
-        QGuiApplication.clipboard().setText(text)
+        image = self.cropped()
         self.session.close()
-        self.session.notify(tr("Texto copiado. Confira antes de usar."))
+        if review:
+            self.session.review_text(image, text)
+            return
+        QGuiApplication.clipboard().setText(text)
+        self.session.notify(tr("Texto copiado. Clique aqui para conferir ou corrigir."),
+                            on_click=lambda: self.session.review_text(image, text))
 
-    def _cover_lines(self, lines, area):
+    def _cover_readings(self, readings, area):
+        boxes = []
+        for lines in readings:
+            for box in self._sensitive_boxes(lines, area):
+                same = next((known for known in boxes if known.intersects(box)), None)
+                if same is None:
+                    boxes.append(box)
+                else:
+                    boxes[boxes.index(same)] = same.united(box)
+        if not boxes:
+            self._tell(tr("Não achei dados pessoais, mas confira você também."))
+            return
+        self.suggestions = [[box, True] for box in boxes]
+        self._show_review()
+
+    def _sensitive_boxes(self, lines, area):
         ratio = self.shot.devicePixelRatio()
         boxes, label_above = [], False
         for line in lines:
@@ -436,12 +490,8 @@ class Overlay(QWidget):
             corners = [QPointF(area.topLeft()) + point / ratio
                        for point in (box.topLeft(), box.bottomRight())]
             margin = QPointF(2, 2)
-            boxes.append([QRectF(corners[0] - margin, corners[1] + margin), True])
-        if not boxes:
-            self._tell(tr("Não achei dados pessoais, mas confira você também."))
-            return
-        self.suggestions = boxes
-        self._show_review()
+            boxes.append(QRectF(corners[0] - margin, corners[1] + margin))
+        return boxes
 
     def closeEvent(self, event):
         self.closed = True
@@ -535,6 +585,7 @@ class Overlay(QWidget):
             return action
 
         add(tr("Procurar dados para cobrir"), self.redact_sensitive, "ocultar", "dados")
+        add(tr("Conferir o texto") + "\tCtrl+Shift+T", self.review_text, "ler", "texto")
         add(tr("Ler QR Code"), self.read_qr, "qr", "qr")
         add(tr("Conta-gotas") + "\tC", self.toggle_picking, "conta_gotas", "conta_gotas", checked=self.picking)
         add(tr("Fixar na tela") + "\tCtrl+P", self.pin, "fixar")
@@ -623,10 +674,19 @@ class Overlay(QWidget):
         self.color = QColor(value)
         self._show_color()
         self._remember_style()
+        self._restyle(color=QColor(value))
 
     def choose_width(self, value):
         self.stroke = value
         self._remember_style()
+        self._restyle(width=value)
+
+    def _restyle(self, **changes):
+        if self.picked is None or self.mode:
+            return
+        self.remember()
+        self.shapes[self.picked] = replace(self.shapes[self.picked], **changes)
+        self.update()
 
     def _remember_style(self):
         config = getattr(self.session, "config", None)
@@ -673,25 +733,50 @@ class Overlay(QWidget):
         self.hint.attach(self.color_button, tr("Cor: {name}").format(name=name),
                          tr("A rodinha do mouse muda a espessura"))
 
-    def start_text(self, pos):
-        self.editor = QLineEdit(self)
+    def start_text(self, pos, text="", color=None, stroke=None):
+        color, stroke = color or self.color, stroke or self.stroke
+        self.editor = QLineEdit(text, self)
         self.editor.setPlaceholderText(tr("Escreva e dê Enter"))
-        self.editor.setStyleSheet(f"background: rgba(0, 0, 0, 150); color: {self.color.name()};"
-                                  f"border: 1px dashed white; font: bold {12 + self.stroke * 2}px;")
+        self.editor.setStyleSheet(f"background: rgba(0, 0, 0, 150); color: {color.name()};"
+                                  f"border: 1px dashed white; border-radius: 4px; padding: 0px 2px;"
+                                  f"font: bold {12 + stroke * 2}px;")
         self.editor.setProperty("position", pos)
-        height = 24 + self.stroke * 2
+        height = 24 + stroke * 2
         self.editor.setGeometry(max(0, min(pos.x(), self.width() - 260)),
                                 max(0, min(pos.y(), self.height() - height)), 260, height)
         self.editor.returnPressed.connect(self.commit_text)
         self.editor.show()
         self.editor.setFocus()
 
+    def edit_text(self, index):
+        shape = self.shapes[index]
+        pos = shape.points[0] if shape.tool == "texto" else shape.points[-1] - QPointF(100, 16)
+        self.start_text(pos.toPoint(), shape.text, shape.color, shape.width)
+        self.editing = index
+        self.editor.selectAll()
+        self.update()
+
+    def _finish_edit(self, text):
+        shape = self.shapes[self.editing]
+        if text == shape.text:
+            return
+        self.remember()
+        if text:
+            self.shapes[self.editing] = replace(shape, text=text)
+        else:
+            del self.shapes[self.editing]
+            self.picked = None
+
     def commit_text(self, keep=True):
         if not self.editor:
             return
         text = self.editor.text().strip()
         balloon, self.balloon = self.balloon, None
-        if keep and text:
+        if self.editing is not None:
+            if keep:
+                self._finish_edit(text)
+            self.editing = None
+        elif keep and text:
             pos = QPointF(self.editor.property("position"))
             if balloon:
                 self.add_shape(Shape("balao", QColor(self.color), list(balloon), text, self.stroke))
@@ -775,7 +860,7 @@ class Overlay(QWidget):
                 self.update()
                 return
             if self.tool == "numero":
-                number = 1 + sum(shape.tool == "numero" for shape in self.shapes)
+                number = 1 + max((int(shape.text) for shape in self.shapes if shape.tool == "numero"), default=0)
                 self.add_shape(Shape("numero", QColor(self.color), [QPointF(pos)], str(number),
                                      self.stroke))
                 self.update()
@@ -787,6 +872,7 @@ class Overlay(QWidget):
             self.mode = None if self.locked else "move"
         else:
             self.mode = "new"
+            self.keep_drawings()
             self.selection = QRect()
             self.reset_shapes()
             self.history.clear()
@@ -810,7 +896,10 @@ class Overlay(QWidget):
             return
         delta = pos - self.anchor
         if self.mode == "draw":
-            self.shapes[-1].drag_to(QPointF(pos))
+            point = QPointF(pos)
+            if event.modifiers() & Qt.ShiftModifier:
+                point = straight(self.tool, self.shapes[-1].points[0], point)
+            self.shapes[-1].drag_to(point)
         elif self.mode == "shape":
             self.shapes[self.picked] = self.before[self.picked].moved(QPointF(delta))
         elif self.mode == "new":
@@ -848,7 +937,10 @@ class Overlay(QWidget):
             self.remember(self.before)
         clicked = self.mode == "new" and (event.position().toPoint() - self.anchor).manhattanLength() < 5
         self.mode = None
-        if clicked and not self.hovered.isEmpty():
+        if clicked and self.drawn:
+            # um clique fora não joga os desenhos fora
+            self.restore_drawings()
+        elif clicked and not self.hovered.isEmpty():
             self.selection = QRect(self.hovered)
         elif self.selection.width() < 3 or self.selection.height() < 3:
             self.selection = QRect()
@@ -871,8 +963,14 @@ class Overlay(QWidget):
         self.update()
 
     def mouseDoubleClickEvent(self, event):
-        if not self.tool and self.selection.contains(event.position().toPoint()):
+        pos = event.position().toPoint()
+        if self.tool or not self.selection.contains(pos):
+            return
+        index = self.shape_at(pos)
+        if index is None:
             self.copy()
+        elif self.shapes[index].tool in ("texto", "balao"):
+            self.edit_text(index)
 
 
     def keyPressEvent(self, event):
@@ -897,7 +995,7 @@ class Overlay(QWidget):
         self.refresh()
 
     def wheelEvent(self, event):
-        if not self.tool or not event.angleDelta().y():
+        if (not self.tool and self.picked is None) or not event.angleDelta().y():
             return
         step = 1 if event.angleDelta().y() > 0 else -1
         self.choose_width(max(MIN_WIDTH, min(MAX_WIDTH, self.stroke + step)))
@@ -948,7 +1046,8 @@ class Overlay(QWidget):
 
         painter.save()
         painter.setClipRect(r)
-        paint_all(painter, self.shapes, r)
+        shown = [shape for index, shape in enumerate(self.shapes) if index != self.editing]
+        paint_all(painter, shown, r)
         if self._mark():
             self._paint_mark(painter, QRectF(r))
         painter.restore()

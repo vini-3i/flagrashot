@@ -1,5 +1,16 @@
 # Novidades
 
+## 0.1.16
+
+- Publicar link: na captura, aperte Ctrl+L e o link da imagem já fica copiado. Também dá para publicar por Meus prints.
+- O app pergunta antes do primeiro envio. O link sai do ar em 30 dias, e em Ajustes, Links, dá para apagar antes.
+- Quem abre o link pode denunciar a imagem sem se identificar.
+- Copiar texto da imagem acerta mais, mantém tabelas e o recuo do código. Ctrl+Shift+T abre o texto para conferir antes de colar.
+- Mudar o que já foi desenhado: escolha o desenho e troque a cor, a espessura ou o texto.
+- Shift ao arrastar faz linha reta e forma de lados iguais.
+- Procurar dados encontra mais tipos, com menos alarme falso.
+- Os GIFs aparecem em Meus prints, e a gravação ficou mais leve.
+
 ## 0.1.15
 
 - Visual novo no app inteiro, com menu lateral e os Ajustes dentro dele.

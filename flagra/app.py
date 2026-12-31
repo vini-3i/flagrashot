@@ -11,6 +11,7 @@ from flagra.core.i18n import tr
 from flagra.services import cleanup, favorites, notifications, storage
 from flagra.services.hotkey import GlobalHotkey
 from flagra.ui import diagnosis, install_dialog, single_instance, theme
+from flagra.ui.components.pictures import file_data
 from flagra.ui.session import CaptureSession
 from flagra.ui.panel import Panel
 from flagra.ui.tray import Tray
@@ -38,7 +39,7 @@ class Application:
         ), on_click=self.session.start)
         self.updates = UpdateFlow(
             self.config, self.tray, lambda: self.session.busy, qt.quit,
-            in_use=lambda: self.session.busy or bool(self.session.pins)
+            in_use=lambda: self.session.busy or bool(self.session.pins) or bool(self.session.sharer.active)
             or bool(self.panel and self.panel.isVisible()))
         self.tray.redirect = self.show_in_panel
         self.welcome = None
@@ -90,7 +91,11 @@ class Application:
         if image.isNull():
             self.notify(tr("Não consegui abrir esse print."), warning=True)
             return
-        QGuiApplication.clipboard().setPixmap(image)
+        if storage.is_gif(path):
+            # como arquivo, para colar com a animação
+            QGuiApplication.clipboard().setMimeData(file_data(path))
+        else:
+            QGuiApplication.clipboard().setPixmap(image)
         self.notify(tr("Copiado. Agora é só colar."))
 
     def change_language(self, code):

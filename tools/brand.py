@@ -63,6 +63,8 @@ TOOL_ICONS = {
     "holofote": '<circle cx="12" cy="12" r="4"/><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>',
     "qr": '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2M20 14v6h-6M18 18h2"/>',
     "moldura": '<rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7.5" y="7.5" width="9" height="9" rx="1"/>',
+    "link": '<path d="M10 14a4 4 0 0 0 5.700 0l3.600-3.600a4 4 0 0 0-5.700-5.700L12 6.300M14 10a4 4 0 0 0-5.700 0'
+            'l-3.600 3.600a4 4 0 0 0 5.700 5.700L12 17.700"/>',
     "fixar": '<path d="M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v7"/>',
     "balao": '<path d="M4 5h16v11h-9l-5 4v-4H4ZM8 9h8M8 12h5"/>',
     "carimbo": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',

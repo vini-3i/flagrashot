@@ -1,17 +1,17 @@
 from datetime import date, datetime
 
-from PySide6.QtCore import QFile, QMimeData, QRectF, QSize, Qt, QUrl
+from PySide6.QtCore import QFile, QRectF, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QDrag, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from flagra.core import resources
 from flagra.core.i18n import tr
-from flagra.services import compose, favorites, storage, tutorial
+from flagra.services import compose, favorites, share, storage, tutorial
 from flagra.ui import theme
 from flagra.ui.components.controls import Button, Card, Segmented
 from flagra.ui.components.overlays import Modal, Popover, Tooltip
-from flagra.ui.components.pictures import SHARPNESS, cover, paint_cover
+from flagra.ui.components.pictures import SHARPNESS, cover, file_data, paint_cover, paint_tag
 from flagra.ui.tutorial import TutorialDialog
 
 COLUMNS, PAGE = 3, 12
@@ -57,6 +57,8 @@ class Thumbnail(QWidget):
         painter = QPainter(self)
         box = QRectF(self.rect())
         paint_cover(painter, box, self.picture, 12)
+        if storage.is_gif(self.path):
+            paint_tag(painter, box, "GIF")
         if not self.choose:
             return
         painter.setRenderHint(QPainter.Antialiasing)
@@ -92,14 +94,9 @@ class Thumbnail(QWidget):
         if event.button() == Qt.LeftButton and self.open_file and not self.choose:
             self.open_file(self.path)
 
-    def drag_data(self):
-        data = QMimeData()
-        data.setUrls([QUrl.fromLocalFile(str(self.path))])
-        return data
-
     def start_drag(self):
         drag = QDrag(self)
-        drag.setMimeData(self.drag_data())
+        drag.setMimeData(file_data(self.path))
         picture = QPixmap(self.picture)
         picture.setDevicePixelRatio(SHARPNESS)
         drag.setPixmap(picture)
@@ -203,10 +200,11 @@ class GalleryPage(QWidget):
 
     def files(self):
         folder = self.app.config.get("pasta")
+        gifs = not self.picking
         if self.only_favorites:
             marked = favorites.load(self.app.config)
-            return [path for path in storage.recent(folder, ALL) if str(path) in marked], False
-        found = storage.recent(folder, self.limit + 1)
+            return [path for path in storage.recent(folder, ALL, gifs) if str(path) in marked], False
+        found = storage.recent(folder, self.limit + 1, gifs)
         return found[:self.limit], len(found) > self.limit
 
     def refresh(self):
@@ -289,11 +287,17 @@ class GalleryPage(QWidget):
 
     def menu(self, path, anchor):
         popover = Popover(self)
+        still = not storage.is_gif(path)
         for text, action, style in (("Copiar", lambda: self.app.copy_file(path), "ghost"),
                                     ("Editar", lambda: self.edit(path), "ghost"),
                                     ("Fixar na tela", lambda: self.pin(path), "ghost"),
+                                    ("Publicar link", lambda: self.publish(path), "ghost"),
                                     ("Abrir", lambda: self.open_file(path), "ghost"),
                                     ("Excluir", lambda: self.confirm_delete(path), "danger")):
+            if text in ("Editar", "Fixar na tela", "Publicar link") and not still:
+                continue
+            if text == "Publicar link" and not share.enabled():
+                continue
             button = Button(tr(text), style, Qt.AlignLeft)
             button.setMinimumWidth(150)
             button.clicked.connect(lambda _=False, run=action: (popover.close(), run()))
@@ -364,6 +368,13 @@ class GalleryPage(QWidget):
             return
         self.panel.hide()
         self.app.session.edit(image)
+
+    def publish(self, path):
+        image = QPixmap(str(path))
+        if image.isNull():
+            self.panel.notify(tr("Não consegui abrir esse print."), warning=True)
+            return
+        self.app.session.publish(image)
 
     def pin(self, path):
         image = QPixmap(str(path))

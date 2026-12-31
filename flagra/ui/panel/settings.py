@@ -1,15 +1,17 @@
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+from shiboken6 import isValid
 
 from flagra import APP_NAME, VERSION
 from flagra.core import badges, errors, hotkeys, i18n
 from flagra.core.config import FORMATS, GIF_HOTKEYS, HOTKEYS
 from flagra.core.i18n import LANGUAGES, tr
-from flagra.services import backup, cleanup, favorites, notifications, startup, storage
+from flagra.services import backup, cleanup, favorites, notifications, share, startup, storage
 from flagra.ui import theme
 from flagra.ui.components.controls import Badge, Button, Card, Dropdown, Segmented, Switch
 from flagra.ui.components.hotkey_picker import HotkeyPicker, KeyCapture
@@ -24,12 +26,15 @@ SECTIONS = (
     ("captura", "Captura", "O que acontece quando você aperta o atalho."),
     ("arquivos", "Arquivos", "Onde os prints ficam e por quanto tempo."),
     ("gif", "GIF", "Gravação de um trecho da tela."),
+    ("links", "Links", "Imagens que você publicou. Quem tem o link consegue ver."),
     ("marca", "Marca d'água", "Assinatura que vai no canto dos prints."),
     ("avisos", "Notificações", "Os avisos do Windows e o som deles."),
     ("geral", "Geral", "Idioma, início com o Windows e atualizações."),
     ("atalhos", "Atalhos", "Teclas que funcionam durante a captura."),
     ("sobre", "Sobre", "Versão, cópia dos ajustes e ajuda."),
 )
+
+CHECKED_LINKS = 20
 
 SWITCHES = (
     ("verificar_atualizacoes", "Procurar versões novas", "Consulta o GitHub de vez em quando"),
@@ -99,10 +104,11 @@ class SettingsPage(QWidget):
             tab = Button(tr(name), "ghost", Qt.AlignLeft)
             tab.setFixedHeight(31)
             tab.clicked.connect(lambda _=False, k=key: self.show_section(k))
+            tab.setVisible(key != "links" or share.enabled())
             self.tabs[key] = tab
             columns[key] = self._page(name, detail)
 
-        builders = {"captura": self._capture, "arquivos": self._files, "gif": self._gif, "marca": self._mark,
+        builders = {"captura": self._capture, "arquivos": self._files, "gif": self._gif, "links": self._links, "marca": self._mark,
                     "avisos": self._alerts, "geral": self._general, "atalhos": self._shortcuts,
                     "sobre": self._about}
         for key, column in columns.items():
@@ -194,6 +200,65 @@ class SettingsPage(QWidget):
         self._switch_row(card, "gif_teclas", "Mostrar os atalhos",
                          "Só como Ctrl+C. O que você digita não aparece", "cliques")
 
+    def _links(self, column):
+        self.links = QVBoxLayout()
+        self.links.setSpacing(12)
+        column.addLayout(self.links)
+
+    def _show_links(self):
+        while self.links.count():
+            old = self.links.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        self.link_hints = {}
+        card = self._card(self.links)
+        found = share.load(self.app.config)
+        if not found:
+            text = QLabel(tr("Nenhum link no ar. Na captura, aperte Ctrl+L para publicar."))
+            text.setObjectName("muted")
+            card.body.addWidget(text)
+        for link in found:
+            created, expires = (datetime.fromtimestamp(moment) for moment in (link.created, link.expires))
+            hint = row(card, created.strftime(tr("%d/%m às %H:%M")), "",
+                       side_by_side(button("Copiar link", lambda item=link: self.copy_link(item)),
+                                    button("Abrir", lambda item=link: QDesktopServices.openUrl(QUrl(item.url)), "ghost"),
+                                    button("Apagar", lambda item=link: self.ask_remove_link(item), "ghost")))
+            hint.setText(tr("Sai do ar em {date}").format(date=expires.strftime(tr("%d/%m/%Y"))))
+            self.link_hints[link.id] = hint
+
+    def _check_links(self):
+        for link in share.load(self.app.config)[:CHECKED_LINKS]:
+            self.app.session.sharer.check(link, lambda state, item=link: self._link_checked(item, state))
+
+    def _link_checked(self, link, state):
+        if state == share.GONE:
+            share.forget(self.app.config, link)
+        hint = self.link_hints.get(link.id)
+        if not hint or not isValid(hint):
+            return
+        if state == share.REVIEW:
+            hint.setText(tr("Fora do ar enquanto analisamos uma denúncia"))
+        elif state == share.GONE:
+            hint.setText(tr("Já saiu do ar"))
+
+    def copy_link(self, link):
+        QGuiApplication.clipboard().setText(link.url)
+        self.panel.notify(tr("Link copiado."))
+
+    def ask_remove_link(self, link):
+        Modal(self.panel, tr("Tirar a imagem do ar?"),
+              tr("O link para de funcionar e não dá para voltar atrás. Quem já salvou a imagem continua com ela."),
+              tr("Apagar"), lambda: self.app.session.sharer.remove(link, lambda ok: self._link_removed(link, ok)),
+              danger=True).open()
+
+    def _link_removed(self, link, removed):
+        if not removed:
+            self.panel.notify(tr("Não consegui apagar agora. A imagem continua no ar."), warning=True)
+            return
+        share.forget(self.app.config, link)
+        self._show_links()
+        self.panel.notify(tr("Imagem fora do ar."))
+
     def _mark(self, column):
         config = self.app.config
         card = self._card(column)
@@ -264,6 +329,9 @@ class SettingsPage(QWidget):
         self.stack.setCurrentIndex([name for name, _, _ in SECTIONS].index(key))
         for name, tab in self.tabs.items():
             tab.set_style("selected" if name == key else "ghost")
+        if key == "links" and share.enabled():
+            self._show_links()
+            self._check_links()
 
     def refresh(self):
         config = self.app.config
@@ -286,6 +354,7 @@ class SettingsPage(QWidget):
             megabytes = megabytes.replace(".", ",")
         self.usage.setText(tr("{count} na pasta, {size} MB").format(count=count, size=megabytes))
         self._show_sound()
+        self._show_links()
 
     def _show_sound(self):
         own = self.app.config.get("som") == "arquivo"

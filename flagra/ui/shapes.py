@@ -35,6 +35,19 @@ MIN_WIDTH, MAX_WIDTH, DEFAULT_WIDTH = 2, 12, 4
 GRAB = 14
 
 
+def straight(tool, start, point):
+    """Com Shift: linha de 45 em 45 graus e forma com lados iguais."""
+    dx, dy = point.x() - start.x(), point.y() - start.y()
+    if tool in ("linha", "seta", "regua"):
+        turn = math.radians(round(math.degrees(math.atan2(dy, dx)) / 45) * 45)
+        length = dx * math.cos(turn) + dy * math.sin(turn)
+        return start + QPointF(length * math.cos(turn), length * math.sin(turn))
+    if tool in SHAPE_NAMES or tool in ("tarja", "borrar", "holofote"):
+        side = max(abs(dx), abs(dy))
+        return start + QPointF(math.copysign(side, dx), math.copysign(side, dy))
+    return point
+
+
 def outline(tool, box):
     path = QPainterPath()
     if tool == "retangulo":

@@ -31,12 +31,12 @@ QDialog QPushButton:hover, QMessageBox QPushButton:hover {{ background: {HOVER};
 QDialog QPushButton:focus, QMessageBox QPushButton:focus {{ border-color: {YELLOW}; }}
 QDialog QPushButton#primary {{ background: {YELLOW}; color: {BLACK}; border-color: {YELLOW}; }}
 QDialog QPushButton#primary:hover {{ background: {YELLOW_HOVER}; }}
-QLineEdit {{
+QLineEdit, QPlainTextEdit {{
     background: {RAISED}; color: {TEXT}; border: 1px solid {BORDER};
     border-radius: 12px; padding: 8px 12px;
     selection-background-color: {YELLOW}; selection-color: {BLACK};
 }}
-QLineEdit:focus {{ border-color: {YELLOW}; }}
+QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {YELLOW}; }}
 QCheckBox {{ spacing: 8px; }}
 QCheckBox::indicator {{
     width: 14px; height: 14px; background: {RAISED}; border: 1px solid #444444; border-radius: 4px;

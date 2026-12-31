@@ -1,11 +1,34 @@
 from functools import lru_cache
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QImageReader, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QMimeData, QPointF, QRect, QRectF, QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QFont, QImageReader, QPainter, QPainterPath, QPixmap
 
 from flagra.ui import theme
 
 SHARPNESS = 2
+
+
+def file_data(path):
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(path))])
+    return data
+
+
+def paint_tag(painter, box, text):
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+    font = QFont(painter.font())
+    font.setPixelSize(11)
+    font.setWeight(QFont.Bold)
+    painter.setFont(font)
+    tag = QRectF(0, 0, painter.fontMetrics().horizontalAdvance(text) + 14, 20)
+    tag.moveBottomLeft(box.bottomLeft() + QPointF(8, -8))
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(theme.BLACK))
+    painter.drawRoundedRect(tag, 6, 6)
+    painter.setPen(QColor(theme.YELLOW))
+    painter.drawText(tag, Qt.AlignCenter, text)
+    painter.restore()
 
 
 @lru_cache(maxsize=240)
